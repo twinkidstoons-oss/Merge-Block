@@ -1,0 +1,6 @@
+{
+  "name": "Merge & Block",
+  "description": "3D shoot-and-merge number puzzle game with combos, stage milestones, and power-up tools.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
