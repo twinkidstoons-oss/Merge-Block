@@ -13,6 +13,8 @@ import com.example.R
 import com.example.audio.SoundEngine
 import com.example.data.GameRepository
 import com.example.engine.GameEngine
+import com.example.model.AdDialogState
+import com.example.model.AdRewardTarget
 import com.example.model.BOARD_COLS
 import com.example.model.BlockCell
 import com.example.model.COST_HAMMER
@@ -23,6 +25,7 @@ import com.example.model.FlyingCoin
 import com.example.model.GameSnapshot
 import com.example.model.GameUiState
 import com.example.model.GridPos
+import com.example.model.NewHighScoreBanner
 import com.example.model.PraiseBanner
 import com.example.model.ProjectileState
 import com.example.model.ScorePopup
@@ -51,6 +54,8 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
     private var previousSnapshot: GameSnapshot? = null
     private var toastJob: Job? = null
     private var praiseJob: Job? = null
+    private var highScoreJob: Job? = null
+    private var adCountdownJob: Job? = null
     private var shotsFiredCount = 0
 
     init {
@@ -65,11 +70,14 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
 
             val initialBoard = saved.savedBoard ?: GameEngine.emptyBoard()
             val hasBlocks = GameEngine.countBlocks(initialBoard) > 0
+            val restoredScore = if (hasBlocks) saved.savedScore else 0L
             _uiState.update {
                 it.copy(
                     board = initialBoard,
-                    score = if (hasBlocks) saved.savedScore else 0L,
+                    score = restoredScore,
                     bestScore = saved.bestScore,
+                    runStartingBestScore = saved.bestScore,
+                    hasCelebratedHighScoreThisRun = hasBlocks && saved.bestScore > 0L && restoredScore >= saved.bestScore,
                     coins = saved.coins,
                     lockedTargetStage = saved.lockedTargetStage,
                     currentShootValue = if (hasBlocks && saved.savedCurrentShoot in listOf(2L, 4L, 8L, 16L, 32L)) {
@@ -100,7 +108,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
 
     fun onLaneHover(col: Int?) {
         val state = _uiState.value
-        if (state.isPaused || state.isGameOver || state.toolMode != ToolMode.NONE) {
+        if (state.isPaused || state.isGameOver || state.adDialog != null || state.toolMode != ToolMode.NONE) {
             if (state.hoveredLane != null) {
                 _uiState.update { it.copy(hoveredLane = null) }
             }
@@ -112,7 +120,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
     fun shootIntoLane(col: Int) {
         val state = _uiState.value
         if (state.isPaused || state.isGameOver || state.isResolving ||
-            state.stageUnlockDialog != null || state.collapsingForRestart
+            state.stageUnlockDialog != null || state.adDialog != null || state.collapsingForRestart
         ) {
             return
         }
@@ -122,8 +130,22 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         val targetCol = col.coerceIn(0, BOARD_COLS - 1)
         val landingRow = GameEngine.findLandingRow(state.board, targetCol, state.currentShootValue)
         if (landingRow == null) {
-            // Column full and bottom doesn't match -> Game Over
-            triggerGameOver(targetCol)
+            // Do NOT fill a full column; only trigger Game Over if the entire board is full with no playable lane
+            if (GameEngine.isBoardCompletelyFull(state.board) &&
+                !GameEngine.hasAnyPlayableLane(state.board, state.currentShootValue)
+            ) {
+                triggerGameOver(targetCol)
+            } else {
+                soundEngine.playBlocked()
+                vibrateLight()
+                _uiState.update {
+                    it.copy(
+                        hoveredLane = null,
+                        boardShakeTick = it.boardShakeTick + 1
+                    )
+                }
+                showToast(getApplication<Application>().getString(R.string.lane_full_message), playClickSound = false)
+            }
             return
         }
 
@@ -172,7 +194,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                 )
             }
 
-            delay(if (reduced) 55L else 220L)
+            delay(if (reduced) 65L else 370L)
 
             val placedCell = BlockCell(id = nextBlockId++, value = shotValue)
             var workingBoard = _uiState.value.board
@@ -219,7 +241,8 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                 }
                 scheduleClearSplash(splashId, reduced)
                 scheduleClearScorePopup(scorePopupId, reduced)
-                delay(if (reduced) 55L else 240L)
+                checkAndCelebrateNewHighScore(newScore)
+                delay(if (reduced) 65L else 440L)
                 resolveChainMerges(workingBoard, priorityIds, initialCombo = 1)
             } else {
                 // Placing without merging does NOT increase score or unlock levels
@@ -232,7 +255,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                         board = workingBoard
                     )
                 }
-                delay(if (reduced) 35L else 120L)
+                delay(if (reduced) 45L else 270L)
                 resolveChainMerges(workingBoard, priorityIds, initialCombo = 0)
             }
         }
@@ -319,6 +342,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
 
             scheduleClearSplash(splashId, reduced)
             scheduleClearScorePopup(scorePopupId, reduced)
+            checkAndCelebrateNewHighScore(_uiState.value.score)
             if (combo >= 2) {
                 scheduleClearComboPopup(popupId, reduced)
             }
@@ -326,7 +350,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                 awardFlyingCoin(flyingCoin.id, coinEarned, reduced)
             }
 
-            delay(if (reduced) 65L else 270L)
+            delay(if (reduced) 75L else 480L)
         }
 
         if (combo >= 2) {
@@ -354,13 +378,19 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             }
         } else {
             _uiState.update { it.copy(isResolving = false) }
+            if (GameEngine.isBoardCompletelyFull(board) &&
+                !GameEngine.hasAnyPlayableLane(board, _uiState.value.currentShootValue)
+            ) {
+                triggerGameOver(_uiState.value.activeLane)
+                return
+            }
         }
         persistCurrentState()
     }
 
     private fun scheduleClearSplash(splashId: Long, reduced: Boolean) {
         viewModelScope.launch {
-            delay(if (reduced) 160L else 520L)
+            delay(if (reduced) 180L else 700L)
             _uiState.update { state ->
                 state.copy(splashes = state.splashes.filterNot { it.id == splashId })
             }
@@ -369,7 +399,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
 
     private fun scheduleClearScorePopup(scorePopupId: Long, reduced: Boolean) {
         viewModelScope.launch {
-            delay(if (reduced) 260L else 820L)
+            delay(if (reduced) 280L else 1020L)
             _uiState.update { state ->
                 state.copy(scorePopups = state.scorePopups.filterNot { it.id == scorePopupId })
             }
@@ -378,7 +408,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
 
     private fun scheduleClearComboPopup(popupId: Long, reduced: Boolean) {
         viewModelScope.launch {
-            delay(if (reduced) 300L else 900L)
+            delay(if (reduced) 320L else 1120L)
             _uiState.update { state ->
                 state.copy(comboPopups = state.comboPopups.filterNot { it.id == popupId })
             }
@@ -403,6 +433,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
     private fun showPraiseBanner(combo: Int) {
         praiseJob?.cancel()
         val bannerId = nextEffectId++
+        soundEngine.playPraise(combo)
         _uiState.update { it.copy(praiseBanner = PraiseBanner(id = bannerId, comboCount = combo)) }
         praiseJob = viewModelScope.launch {
             delay(1150L)
@@ -449,54 +480,166 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         claimStageUnlockReward()
     }
 
+    private fun checkAndCelebrateNewHighScore(newScore: Long) {
+        val state = _uiState.value
+        if (state.hasCelebratedHighScoreThisRun || state.runStartingBestScore <= 0L) return
+        if (newScore <= state.runStartingBestScore) return
+
+        val bonusCoins = 50
+        val bannerId = nextEffectId++
+        val coinIds = List(4) { nextEffectId++ }
+        val flying = coinIds.mapIndexed { idx, id ->
+            FlyingCoin(
+                id = id,
+                startNormX = 0.36f + idx * 0.08f,
+                startNormY = 0.24f + (idx % 2) * 0.04f
+            )
+        }
+
+        soundEngine.playNewHighScore()
+        vibrateStrong()
+
+        _uiState.update {
+            it.copy(
+                hasCelebratedHighScoreThisRun = true,
+                newHighScoreBanner = NewHighScoreBanner(
+                    id = bannerId,
+                    score = newScore,
+                    coinBonus = bonusCoins
+                ),
+                flyingCoins = it.flyingCoins + flying
+            )
+        }
+
+        highScoreJob?.cancel()
+        highScoreJob = viewModelScope.launch {
+            delay(if (isReducedMotion()) 700L else 2100L)
+            _uiState.update { current ->
+                if (current.newHighScoreBanner?.id == bannerId) {
+                    current.copy(newHighScoreBanner = null)
+                } else {
+                    current
+                }
+            }
+        }
+
+        viewModelScope.launch {
+            delay(if (isReducedMotion()) 160L else 580L)
+            soundEngine.playCoin()
+            _uiState.update { current ->
+                current.copy(
+                    coins = current.coins + bonusCoins,
+                    coinPulseTick = current.coinPulseTick + 1,
+                    flyingCoins = current.flyingCoins.filterNot { it.id in coinIds }
+                )
+            }
+            persistCurrentState()
+        }
+    }
+
     fun activateHammerTool() {
         val state = _uiState.value
-        if (state.isResolving || state.isPaused || state.isGameOver) return
+        if (state.isResolving || state.isPaused || state.isGameOver || state.adDialog != null) return
         if (state.toolMode == ToolMode.REMOVE) {
             cancelToolMode()
             return
         }
-        if (state.coins < COST_HAMMER) {
-            showToast(getApplication<Application>().getString(R.string.not_enough_coins))
+        if (GameEngine.countBlocks(state.board) == 0) {
+            soundEngine.playBlocked()
+            vibrateLight()
+            showToast(getApplication<Application>().getString(R.string.no_blocks_to_remove), playClickSound = false)
             return
         }
-        if (GameEngine.countBlocks(state.board) == 0) return
-        soundEngine.playClick()
-        _uiState.update { it.copy(toolMode = ToolMode.REMOVE, swapFirstSelection = null) }
+        if (state.freeHammerCount > 0) {
+            soundEngine.playHintHammerReady()
+            vibrateLight()
+            _uiState.update {
+                it.copy(
+                    toolMode = ToolMode.REMOVE,
+                    activeToolIsFree = true,
+                    swapFirstSelection = null
+                )
+            }
+            return
+        }
+        if (state.coins < COST_HAMMER) {
+            openToolAdPopup(AdRewardTarget.FREE_HAMMER)
+            return
+        }
+        soundEngine.playHintHammerReady()
+        vibrateLight()
+        _uiState.update {
+            it.copy(
+                toolMode = ToolMode.REMOVE,
+                activeToolIsFree = false,
+                swapFirstSelection = null
+            )
+        }
     }
 
     fun activateSwapTool() {
         val state = _uiState.value
-        if (state.isResolving || state.isPaused || state.isGameOver) return
+        if (state.isResolving || state.isPaused || state.isGameOver || state.adDialog != null) return
         if (state.toolMode == ToolMode.SWAP) {
             cancelToolMode()
             return
         }
-        if (state.coins < COST_SWAP) {
-            showToast(getApplication<Application>().getString(R.string.not_enough_coins))
-            return
-        }
         if (GameEngine.countBlocks(state.board) < 2) {
-            showToast(getApplication<Application>().getString(R.string.need_two_blocks))
+            soundEngine.playBlocked()
+            vibrateLight()
+            showToast(getApplication<Application>().getString(R.string.need_two_blocks), playClickSound = false)
             return
         }
-        soundEngine.playClick()
-        _uiState.update { it.copy(toolMode = ToolMode.SWAP, swapFirstSelection = null) }
+        if (state.freeSwapCount > 0) {
+            soundEngine.playHintSwapReady()
+            vibrateLight()
+            _uiState.update {
+                it.copy(
+                    toolMode = ToolMode.SWAP,
+                    activeToolIsFree = true,
+                    swapFirstSelection = null
+                )
+            }
+            return
+        }
+        if (state.coins < COST_SWAP) {
+            openToolAdPopup(AdRewardTarget.FREE_SWAP)
+            return
+        }
+        soundEngine.playHintSwapReady()
+        vibrateLight()
+        _uiState.update {
+            it.copy(
+                toolMode = ToolMode.SWAP,
+                activeToolIsFree = false,
+                swapFirstSelection = null
+            )
+        }
     }
 
     fun useUndoTool() {
         val state = _uiState.value
-        if (state.isResolving || state.isPaused || state.isGameOver) return
+        if (state.isResolving || state.isPaused || state.isGameOver || state.adDialog != null) return
         val snapshot = previousSnapshot
         if (snapshot == null || !state.canUndo) {
-            showToast(getApplication<Application>().getString(R.string.nothing_to_undo))
+            soundEngine.playBlocked()
+            vibrateLight()
+            showToast(getApplication<Application>().getString(R.string.nothing_to_undo), playClickSound = false)
+            return
+        }
+        if (state.freeUndoCount > 0) {
+            executeUndo(snapshot, isFree = true)
             return
         }
         if (state.coins < COST_UNDO) {
-            showToast(getApplication<Application>().getString(R.string.not_enough_coins))
+            openToolAdPopup(AdRewardTarget.FREE_UNDO)
             return
         }
-        soundEngine.playClick()
+        executeUndo(snapshot, isFree = false)
+    }
+
+    private fun executeUndo(snapshot: GameSnapshot, isFree: Boolean) {
+        soundEngine.playUndo()
         vibrateLight()
         previousSnapshot = null
         _uiState.update {
@@ -505,9 +648,11 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                 score = snapshot.score,
                 currentShootValue = snapshot.currentShootValue,
                 nextShootValue = snapshot.nextShootValue,
-                coins = it.coins - COST_UNDO,
+                coins = if (isFree) it.coins else (it.coins - COST_UNDO).coerceAtLeast(0),
+                freeUndoCount = if (isFree) (it.freeUndoCount - 1).coerceAtLeast(0) else it.freeUndoCount,
                 canUndo = false,
                 toolMode = ToolMode.NONE,
+                activeToolIsFree = false,
                 swapFirstSelection = null
             )
         }
@@ -515,8 +660,14 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun cancelToolMode() {
-        soundEngine.playClick()
-        _uiState.update { it.copy(toolMode = ToolMode.NONE, swapFirstSelection = null) }
+        soundEngine.playCancel()
+        _uiState.update {
+            it.copy(
+                toolMode = ToolMode.NONE,
+                activeToolIsFree = false,
+                swapFirstSelection = null
+            )
+        }
     }
 
     fun onBlockTappedInToolMode(pos: GridPos) {
@@ -526,14 +677,17 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         when (state.toolMode) {
             ToolMode.REMOVE -> {
                 val updatedBoard = GameEngine.removeBlock(state.board, pos)
+                val usedFree = state.activeToolIsFree || state.freeHammerCount > 0
                 soundEngine.playHammer()
                 vibrateStrong()
                 val splashId = nextEffectId++
                 _uiState.update {
                     it.copy(
                         board = updatedBoard,
-                        coins = (it.coins - COST_HAMMER).coerceAtLeast(0),
+                        coins = if (usedFree) it.coins else (it.coins - COST_HAMMER).coerceAtLeast(0),
+                        freeHammerCount = if (usedFree) (it.freeHammerCount - 1).coerceAtLeast(0) else it.freeHammerCount,
                         toolMode = ToolMode.NONE,
+                        activeToolIsFree = false,
                         isResolving = true,
                         canUndo = false,
                         boardShakeTick = it.boardShakeTick + 1,
@@ -548,9 +702,10 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                     )
                 }
                 previousSnapshot = null
-                scheduleClearSplash(splashId, isReducedMotion())
+                val reduced = isReducedMotion()
+                scheduleClearSplash(splashId, reduced)
                 viewModelScope.launch {
-                    delay(200L)
+                    delay(if (reduced) 60L else 360L)
                     val allIds = updatedBoard.flatten().filterNotNull().map { it.id }
                     resolveChainMerges(updatedBoard, allIds, initialCombo = 0)
                 }
@@ -558,31 +713,35 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             ToolMode.SWAP -> {
                 val first = state.swapFirstSelection
                 if (first == null) {
-                    soundEngine.playClick()
+                    soundEngine.playSwapSelect()
                     vibrateLight()
                     _uiState.update { it.copy(swapFirstSelection = pos) }
                 } else if (first == pos) {
-                    soundEngine.playClick()
+                    soundEngine.playCancel()
                     _uiState.update { it.copy(swapFirstSelection = null) }
                 } else {
                     val cellA = state.board[first.row][first.col]
                     val cellB = state.board[pos.row][pos.col]
                     val swapped = GameEngine.swapBlocks(state.board, first, pos)
-                    soundEngine.playMerge(1)
+                    val usedFree = state.activeToolIsFree || state.freeSwapCount > 0
+                    soundEngine.playSwap()
                     vibrateMedium()
                     _uiState.update {
                         it.copy(
                             board = swapped,
-                            coins = (it.coins - COST_SWAP).coerceAtLeast(0),
+                            coins = if (usedFree) it.coins else (it.coins - COST_SWAP).coerceAtLeast(0),
+                            freeSwapCount = if (usedFree) (it.freeSwapCount - 1).coerceAtLeast(0) else it.freeSwapCount,
                             toolMode = ToolMode.NONE,
+                            activeToolIsFree = false,
                             swapFirstSelection = null,
                             isResolving = true,
                             canUndo = false
                         )
                     }
                     previousSnapshot = null
+                    val reduced = isReducedMotion()
                     viewModelScope.launch {
-                        delay(260L)
+                        delay(if (reduced) 70L else 440L)
                         val priority = listOfNotNull(cellA?.id, cellB?.id)
                         resolveChainMerges(swapped, priority, initialCombo = 0)
                     }
@@ -592,11 +751,199 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun openCoinsAdPopup() {
+        val state = _uiState.value
+        if (state.isResolving || state.isGameOver || state.stageUnlockDialog != null || state.adDialog != null) return
+        soundEngine.playAdPrompt()
+        vibrateLight()
+        _uiState.update {
+            it.copy(
+                adDialog = AdDialogState(
+                    target = AdRewardTarget.COINS_200,
+                    isWatching = false,
+                    secondsRemaining = 3
+                ),
+                toolMode = ToolMode.NONE,
+                activeToolIsFree = false,
+                swapFirstSelection = null
+            )
+        }
+    }
+
+    private fun openToolAdPopup(target: AdRewardTarget) {
+        soundEngine.playAdPrompt()
+        vibrateLight()
+        _uiState.update {
+            it.copy(
+                adDialog = AdDialogState(
+                    target = target,
+                    isWatching = false,
+                    secondsRemaining = 3
+                )
+            )
+        }
+    }
+
+    fun watchAdToContinue() {
+        val state = _uiState.value
+        if (!state.isGameOver || state.adDialog != null) return
+        soundEngine.playAdPrompt()
+        vibrateLight()
+        _uiState.update {
+            it.copy(
+                adDialog = AdDialogState(
+                    target = AdRewardTarget.CONTINUE_GAME,
+                    isWatching = true,
+                    secondsRemaining = 3
+                )
+            )
+        }
+        runAdCountdown(AdRewardTarget.CONTINUE_GAME)
+    }
+
+    fun startWatchingAd() {
+        val dialog = _uiState.value.adDialog ?: return
+        if (dialog.isWatching) return
+        soundEngine.playClick()
+        _uiState.update {
+            it.copy(adDialog = dialog.copy(isWatching = true, secondsRemaining = 3))
+        }
+        runAdCountdown(dialog.target)
+    }
+
+    fun cancelAdDialog() {
+        adCountdownJob?.cancel()
+        soundEngine.playCancel()
+        _uiState.update { it.copy(adDialog = null) }
+    }
+
+    private fun runAdCountdown(target: AdRewardTarget) {
+        adCountdownJob?.cancel()
+        adCountdownJob = viewModelScope.launch {
+            val stepMs = if (isReducedMotion()) 320L else 880L
+            for (sec in 3 downTo 1) {
+                _uiState.update { cur ->
+                    val active = cur.adDialog ?: return@launch
+                    cur.copy(adDialog = active.copy(isWatching = true, secondsRemaining = sec))
+                }
+                delay(stepMs)
+            }
+            grantAdReward(target)
+        }
+    }
+
+    private fun grantAdReward(target: AdRewardTarget) {
+        soundEngine.playAdReward()
+        when (target) {
+            AdRewardTarget.COINS_200 -> {
+                vibrateMedium()
+                val coinIds = List(6) { nextEffectId++ }
+                val flying = coinIds.mapIndexed { idx, id ->
+                    FlyingCoin(
+                        id = id,
+                        startNormX = 0.35f + (idx % 3) * 0.12f,
+                        startNormY = 0.45f + (idx / 3) * 0.06f
+                    )
+                }
+                _uiState.update {
+                    it.copy(
+                        adDialog = null,
+                        flyingCoins = it.flyingCoins + flying
+                    )
+                }
+                viewModelScope.launch {
+                    delay(if (isReducedMotion()) 150L else 520L)
+                    soundEngine.playCoin()
+                    _uiState.update { cur ->
+                        cur.copy(
+                            coins = cur.coins + 200,
+                            coinPulseTick = cur.coinPulseTick + 1,
+                            flyingCoins = cur.flyingCoins.filterNot { it.id in coinIds }
+                        )
+                    }
+                    persistCurrentState()
+                }
+            }
+            AdRewardTarget.FREE_HAMMER -> {
+                vibrateMedium()
+                _uiState.update {
+                    it.copy(
+                        adDialog = null,
+                        freeHammerCount = it.freeHammerCount + 1,
+                        toolMode = ToolMode.REMOVE,
+                        activeToolIsFree = true,
+                        swapFirstSelection = null
+                    )
+                }
+            }
+            AdRewardTarget.FREE_SWAP -> {
+                vibrateMedium()
+                _uiState.update {
+                    it.copy(
+                        adDialog = null,
+                        freeSwapCount = it.freeSwapCount + 1,
+                        toolMode = ToolMode.SWAP,
+                        activeToolIsFree = true,
+                        swapFirstSelection = null
+                    )
+                }
+            }
+            AdRewardTarget.FREE_UNDO -> {
+                val snapshot = previousSnapshot
+                if (snapshot != null && _uiState.value.canUndo) {
+                    _uiState.update {
+                        it.copy(
+                            adDialog = null,
+                            freeUndoCount = it.freeUndoCount + 1
+                        )
+                    }
+                    executeUndo(snapshot, isFree = true)
+                } else {
+                    _uiState.update {
+                        it.copy(
+                            adDialog = null,
+                            freeUndoCount = it.freeUndoCount + 1
+                        )
+                    }
+                }
+            }
+            AdRewardTarget.CONTINUE_GAME -> {
+                vibrateStrong()
+                val clearedBoard = GameEngine.clearBottomRowsForContinue(
+                    board = _uiState.value.board,
+                    rowsToClear = 2
+                )
+                previousSnapshot = null
+                _uiState.update {
+                    it.copy(
+                        adDialog = null,
+                        isGameOver = false,
+                        isNewRecord = false,
+                        canUndo = false,
+                        board = clearedBoard,
+                        toolMode = ToolMode.NONE,
+                        activeToolIsFree = false,
+                        swapFirstSelection = null,
+                        boardShakeTick = it.boardShakeTick + 1
+                    )
+                }
+                persistCurrentState()
+            }
+        }
+    }
+
     fun togglePause() {
         val state = _uiState.value
-        if (state.isGameOver || state.stageUnlockDialog != null) return
+        if (state.isGameOver || state.stageUnlockDialog != null || state.adDialog != null) return
         soundEngine.playClick()
-        _uiState.update { it.copy(isPaused = !it.isPaused, toolMode = ToolMode.NONE, swapFirstSelection = null) }
+        _uiState.update {
+            it.copy(
+                isPaused = !it.isPaused,
+                toolMode = ToolMode.NONE,
+                activeToolIsFree = false,
+                swapFirstSelection = null
+            )
+        }
     }
 
     fun toggleSound() {
@@ -618,6 +965,8 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         soundEngine.playClick()
         vibrateLight()
         previousSnapshot = null
+        adCountdownJob?.cancel()
+        highScoreJob?.cancel()
         val hadBlocks = GameEngine.countBlocks(_uiState.value.board) > 0
         if (hadBlocks) {
             viewModelScope.launch {
@@ -625,8 +974,10 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                     it.copy(
                         isPaused = false,
                         isGameOver = false,
+                        adDialog = null,
                         collapsingForRestart = true,
                         toolMode = ToolMode.NONE,
+                        activeToolIsFree = false,
                         swapFirstSelection = null
                     )
                 }
@@ -643,6 +994,9 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             it.copy(
                 board = GameEngine.emptyBoard(),
                 score = 0L,
+                runStartingBestScore = it.bestScore,
+                hasCelebratedHighScoreThisRun = false,
+                newHighScoreBanner = null,
                 currentShootValue = 2L,
                 nextShootValue = 4L,
                 activeLane = 2,
@@ -650,11 +1004,13 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                 projectile = null,
                 isResolving = false,
                 toolMode = ToolMode.NONE,
+                activeToolIsFree = false,
                 swapFirstSelection = null,
                 canUndo = false,
                 isPaused = false,
                 isGameOver = false,
                 isNewRecord = false,
+                adDialog = null,
                 stageUnlockDialog = null,
                 splashes = emptyList(),
                 comboPopups = emptyList(),
@@ -679,15 +1035,16 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                 isNewRecord = isNewRec,
                 boardShakeTick = it.boardShakeTick + 1,
                 toolMode = ToolMode.NONE,
+                activeToolIsFree = false,
                 swapFirstSelection = null
             )
         }
         persistCurrentState()
     }
 
-    private fun showToast(message: String) {
+    private fun showToast(message: String, playClickSound: Boolean = true) {
         toastJob?.cancel()
-        soundEngine.playClick()
+        if (playClickSound) soundEngine.playClick()
         _uiState.update { it.copy(toastMessage = message) }
         toastJob = viewModelScope.launch {
             delay(1500L)

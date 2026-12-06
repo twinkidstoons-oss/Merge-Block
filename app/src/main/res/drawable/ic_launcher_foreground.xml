@@ -3,6 +3,6 @@
     <item
         android:width="66dp"
         android:height="66dp"
-        android:drawable="@drawable/ic_merge_block_fg_1796560856955"
+        android:drawable="@drawable/ic_merge_block_fg_v2"
         android:gravity="center" />
 </layer-list>

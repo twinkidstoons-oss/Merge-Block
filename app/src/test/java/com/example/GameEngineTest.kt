@@ -119,4 +119,39 @@ class GameEngineTest {
         val step = GameEngine.findAndPerformSingleMerge(board, listOf(placed.id), 1) { nextId++ }
         assertNull(step)
     }
+
+    @Test
+    fun singleFullColumnDoesNotMeanBoardCompletelyFull() {
+        var nextId = 1L
+        var board = GameEngine.emptyBoard()
+        for (r in 0 until BOARD_ROWS) {
+            board = GameEngine.placeBlock(board, r, 0, BlockCell(nextId++, if (r % 2 == 0) 2L else 4L))
+        }
+
+        assertTrue(GameEngine.isColumnFull(board, 0))
+        org.junit.Assert.assertFalse(GameEngine.isBoardCompletelyFull(board))
+        assertTrue(GameEngine.hasAnyPlayableLane(board, 8L))
+    }
+
+    @Test
+    fun completelyFullBoardDetectsStuckVsPlayableAndClearsBottomRowsOnContinue() {
+        var nextId = 1L
+        var board = GameEngine.emptyBoard()
+        for (c in 0 until com.example.model.BOARD_COLS) {
+            for (r in 0 until BOARD_ROWS) {
+                val valChoice = if ((r + c) % 2 == 0) 4L else 8L
+                board = GameEngine.placeBlock(board, r, c, BlockCell(nextId++, valChoice))
+            }
+        }
+
+        assertTrue(GameEngine.isBoardCompletelyFull(board))
+        org.junit.Assert.assertFalse(GameEngine.hasAnyPlayableLane(board, 16L))
+        assertTrue(GameEngine.hasAnyPlayableLane(board, 8L))
+
+        val resumed = GameEngine.clearBottomRowsForContinue(board, rowsToClear = 2)
+        org.junit.Assert.assertFalse(GameEngine.isBoardCompletelyFull(resumed))
+        for (c in 0 until com.example.model.BOARD_COLS) {
+            assertEquals(BOARD_ROWS - 2, GameEngine.columnHeight(resumed, c))
+        }
+    }
 }

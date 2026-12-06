@@ -201,6 +201,29 @@ object GameEngine {
     fun columnHeight(board: List<List<BlockCell?>>, col: Int): Int =
         (0 until BOARD_ROWS).count { board[it][col] != null }
 
+    fun isColumnFull(board: List<List<BlockCell?>>, col: Int): Boolean =
+        columnHeight(board, col) >= BOARD_ROWS
+
+    fun isBoardCompletelyFull(board: List<List<BlockCell?>>): Boolean =
+        (0 until BOARD_COLS).all { col -> isColumnFull(board, col) }
+
+    fun hasAnyPlayableLane(board: List<List<BlockCell?>>, incomingValue: Long): Boolean =
+        (0 until BOARD_COLS).any { col -> findLandingRow(board, col, incomingValue) != null }
+
+    fun clearBottomRowsForContinue(
+        board: List<List<BlockCell?>>,
+        rowsToClear: Int = 2
+    ): List<List<BlockCell?>> {
+        val mutable = board.map { it.toMutableList() }
+        val startClear = (BOARD_ROWS - rowsToClear).coerceAtLeast(0)
+        for (r in startClear until BOARD_ROWS) {
+            for (c in 0 until BOARD_COLS) {
+                mutable[r][c] = null
+            }
+        }
+        return applyUpwardGravity(mutable.map { it.toList() }).first
+    }
+
     fun generateNextShootValue(lockedTargetStage: Long, random: Random = Random): Long {
         val pool = listOf(
             2L, 2L, 2L, 2L,

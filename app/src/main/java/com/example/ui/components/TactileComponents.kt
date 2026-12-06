@@ -26,8 +26,14 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -46,15 +52,19 @@ import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.R
 import com.example.ui.theme.AccentCyan
 import com.example.ui.theme.AccentGold
 import com.example.ui.theme.AccentGoldDeep
+import com.example.ui.theme.AccentTealOn
 import com.example.ui.theme.DisplayFontFamily
 import com.example.ui.theme.SurfaceHudPill
 import com.example.ui.theme.SurfaceLaneBorder
@@ -203,6 +213,7 @@ fun HexCoinIcon(
 fun CoinCounterPill(
     coins: Int,
     pulseTick: Int,
+    onAddCoinsClick: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val scale = remember { Animatable(1f) }
@@ -213,27 +224,60 @@ fun CoinCounterPill(
         }
     }
 
+    val addDesc = stringResource(R.string.cd_add_coins)
     Row(
         modifier = modifier
             .graphicsLayer {
                 scaleX = scale.value
                 scaleY = scale.value
             }
-            .clip(RoundedCornerShape(14.dp))
+            .then(
+                if (onAddCoinsClick != null) {
+                    Modifier
+                        .minimumInteractiveComponentSize()
+                        .clip(RoundedCornerShape(14.dp))
+                        .clickable(onClick = onAddCoinsClick)
+                        .semantics { contentDescription = addDesc }
+                } else {
+                    Modifier.clip(RoundedCornerShape(14.dp))
+                }
+            )
             .background(SurfaceHudPill.copy(alpha = 0.88f))
             .border(1.dp, SurfaceLaneBorder, RoundedCornerShape(14.dp))
-            .padding(horizontal = 10.dp, vertical = 6.dp),
+            .padding(start = 9.dp, end = if (onAddCoinsClick != null) 5.dp else 9.dp, top = 5.dp, bottom = 5.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(6.dp)
+        horizontalArrangement = Arrangement.spacedBy(5.dp)
     ) {
-        HexCoinIcon(size = 20.dp)
+        HexCoinIcon(size = 19.dp)
         Text(
             text = coins.toString(),
             fontFamily = DisplayFontFamily,
             fontWeight = FontWeight.Bold,
-            fontSize = 16.sp,
+            fontSize = 15.sp,
             color = TextPrimary
         )
+        if (onAddCoinsClick != null) {
+            Box(
+                modifier = Modifier
+                    .size(22.dp)
+                    .clip(CircleShape)
+                    .background(
+                        Brush.verticalGradient(
+                            colors = listOf(Color(0xFF34D399), AccentTealOn)
+                        )
+                    )
+                    .border(1.dp, Color.White.copy(alpha = 0.45f), CircleShape)
+                    .testTag("add_coins_button"),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Add,
+                    contentDescription = null,
+                    tint = Color.White,
+                    modifier = Modifier.size(15.dp)
+                )
+            }
+        }
     }
 }
 
@@ -244,6 +288,8 @@ fun PowerUpToolButton(
     kind: ToolIconKind,
     cost: Int,
     affordable: Boolean,
+    showAdBadge: Boolean,
+    freeCount: Int,
     isActive: Boolean,
     contentDesc: String,
     onClick: () -> Unit,
@@ -266,7 +312,7 @@ fun PowerUpToolButton(
             .graphicsLayer {
                 scaleX = scale
                 scaleY = scale
-                alpha = if (affordable || isActive) 1f else 0.52f
+                alpha = if (affordable || showAdBadge || freeCount > 0 || isActive) 1f else 0.52f
             }
             .clip(RoundedCornerShape(12.dp))
             .clickable(
@@ -275,27 +321,90 @@ fun PowerUpToolButton(
                 onClick = onClick
             )
             .semantics { contentDescription = contentDesc }
-            .padding(horizontal = 4.dp, vertical = 2.dp),
+            .padding(horizontal = 3.dp, vertical = 2.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         Box(
-            modifier = Modifier
-                .size(44.dp)
-                .clip(RoundedCornerShape(11.dp))
-                .background(
-                    if (isActive) AccentCyan.copy(alpha = 0.22f) else SurfaceHudPill
-                )
-                .border(
-                    width = if (isActive) 1.8.dp else 1.dp,
-                    color = if (isActive) AccentCyan else SurfaceLaneBorder,
-                    shape = RoundedCornerShape(11.dp)
-                ),
+            modifier = Modifier.size(46.dp),
             contentAlignment = Alignment.Center
         ) {
-            when (kind) {
-                ToolIconKind.HAMMER -> HammerArtwork(Modifier.size(30.dp))
-                ToolIconKind.SWAP -> SwapArtwork(Modifier.size(30.dp))
-                ToolIconKind.UNDO -> UndoArtwork(Modifier.size(30.dp))
+            Box(
+                modifier = Modifier
+                    .size(44.dp)
+                    .clip(RoundedCornerShape(11.dp))
+                    .background(
+                        when {
+                            isActive -> AccentCyan.copy(alpha = 0.22f)
+                            freeCount > 0 -> AccentTealOn.copy(alpha = 0.20f)
+                            else -> SurfaceHudPill
+                        }
+                    )
+                    .border(
+                        width = if (isActive || freeCount > 0) 1.8.dp else 1.dp,
+                        color = when {
+                            isActive -> AccentCyan
+                            freeCount > 0 -> AccentTealOn
+                            else -> SurfaceLaneBorder
+                        },
+                        shape = RoundedCornerShape(11.dp)
+                    ),
+                contentAlignment = Alignment.Center
+            ) {
+                when (kind) {
+                    ToolIconKind.HAMMER -> HammerArtwork(Modifier.size(30.dp))
+                    ToolIconKind.SWAP -> SwapArtwork(Modifier.size(30.dp))
+                    ToolIconKind.UNDO -> UndoArtwork(Modifier.size(30.dp))
+                }
+            }
+
+            if (showAdBadge && !isActive && freeCount == 0) {
+                Row(
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .offset(x = 2.dp, y = (-2).dp)
+                        .clip(RoundedCornerShape(6.dp))
+                        .background(
+                            Brush.verticalGradient(
+                                colors = listOf(Color(0xFF34D399), Color(0xFF059669))
+                            )
+                        )
+                        .border(1.dp, Color.White.copy(alpha = 0.7f), RoundedCornerShape(6.dp))
+                        .padding(horizontal = 3.dp, vertical = 1.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(1.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.PlayArrow,
+                        contentDescription = null,
+                        tint = Color.White,
+                        modifier = Modifier.size(9.dp)
+                    )
+                    Text(
+                        text = stringResource(R.string.ad_badge),
+                        fontFamily = DisplayFontFamily,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 8.sp,
+                        color = Color.White
+                    )
+                }
+            } else if (freeCount > 0 && !isActive) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .offset(x = 2.dp, y = (-2).dp)
+                        .clip(RoundedCornerShape(6.dp))
+                        .background(AccentTealOn)
+                        .border(1.dp, Color.White.copy(alpha = 0.7f), RoundedCornerShape(6.dp))
+                        .padding(horizontal = 4.dp, vertical = 1.dp)
+                ) {
+                    Text(
+                        text = freeCount.toString(),
+                        fontFamily = DisplayFontFamily,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 8.sp,
+                        color = Color.White
+                    )
+                }
             }
         }
         Spacer(Modifier.height(3.dp))
@@ -303,14 +412,42 @@ fun PowerUpToolButton(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(3.dp)
         ) {
-            HexCoinIcon(size = 11.dp)
-            Text(
-                text = cost.toString(),
-                fontFamily = DisplayFontFamily,
-                fontWeight = FontWeight.Bold,
-                fontSize = 11.sp,
-                color = if (affordable) AccentGold else TextMuted
-            )
+            when {
+                freeCount > 0 -> {
+                    Text(
+                        text = stringResource(R.string.free_badge),
+                        fontFamily = DisplayFontFamily,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 11.sp,
+                        color = Color(0xFF34D399)
+                    )
+                }
+                showAdBadge -> {
+                    Icon(
+                        imageVector = Icons.Rounded.PlayArrow,
+                        contentDescription = null,
+                        tint = Color(0xFF34D399),
+                        modifier = Modifier.size(12.dp)
+                    )
+                    Text(
+                        text = stringResource(R.string.ad_badge),
+                        fontFamily = DisplayFontFamily,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 11.sp,
+                        color = Color(0xFF34D399)
+                    )
+                }
+                else -> {
+                    HexCoinIcon(size = 11.dp)
+                    Text(
+                        text = cost.toString(),
+                        fontFamily = DisplayFontFamily,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 11.sp,
+                        color = if (affordable) AccentGold else TextMuted
+                    )
+                }
+            }
         }
     }
 }
@@ -449,7 +586,7 @@ fun MergeSplashBurst(
     LaunchedEffect(Unit) {
         progress.animateTo(
             targetValue = 1f,
-            animationSpec = tween(durationMillis = 480, easing = FastOutSlowInEasing)
+            animationSpec = tween(durationMillis = 660, easing = FastOutSlowInEasing)
         )
     }
 

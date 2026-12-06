@@ -38,8 +38,10 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.EmojiEvents
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.MusicOff
+import androidx.compose.material.icons.rounded.PlayCircle
 import androidx.compose.material.icons.rounded.TouchApp
 import androidx.compose.material.icons.rounded.Vibration
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.minimumInteractiveComponentSize
@@ -64,7 +66,10 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
+import com.example.model.AdDialogState
+import com.example.model.AdRewardTarget
 import com.example.model.GridPos
+import com.example.model.NewHighScoreBanner
 import com.example.model.PraiseBanner
 import com.example.model.StageUnlockDialog
 import com.example.model.ToolMode
@@ -75,6 +80,7 @@ import com.example.ui.components.HexCoinIcon
 import com.example.ui.components.SunburstRays
 import com.example.ui.components.SwapArtwork
 import com.example.ui.components.TactileButton3D
+import com.example.ui.components.UndoArtwork
 import com.example.ui.theme.AccentCyan
 import com.example.ui.theme.AccentCyanDark
 import com.example.ui.theme.AccentGold
@@ -224,6 +230,82 @@ fun PraiseBannerOverlay(
                         )
                     )
                 )
+            }
+        }
+    }
+}
+
+@Composable
+fun NewHighScoreOverlay(
+    banner: NewHighScoreBanner?,
+    modifier: Modifier = Modifier
+) {
+    Box(
+        modifier = modifier
+            .fillMaxSize()
+            .padding(top = 86.dp),
+        contentAlignment = Alignment.TopCenter
+    ) {
+        AnimatedVisibility(
+            visible = banner != null,
+            enter = scaleIn(
+                initialScale = 0.6f,
+                animationSpec = spring(dampingRatio = 0.55f, stiffness = Spring.StiffnessMedium)
+            ) + fadeIn(tween(150)),
+            exit = fadeOut(tween(240)) + scaleOut(targetScale = 1.08f)
+        ) {
+            if (banner != null) {
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(20.dp))
+                        .background(
+                            Brush.verticalGradient(
+                                colors = listOf(Color(0xFF2C2358), Color(0xFF1A173B))
+                            )
+                        )
+                        .border(1.8.dp, AccentGold, RoundedCornerShape(20.dp))
+                        .padding(horizontal = 22.dp, vertical = 12.dp)
+                        .testTag("new_high_score_banner")
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.EmojiEvents,
+                            contentDescription = null,
+                            tint = AccentGold,
+                            modifier = Modifier.size(26.dp)
+                        )
+                        Text(
+                            text = stringResource(R.string.new_high_score_title),
+                            fontFamily = DisplayFontFamily,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 22.sp,
+                            color = AccentGold
+                        )
+                    }
+                    Spacer(Modifier.height(6.dp))
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(SurfaceHudPill)
+                            .border(1.dp, AccentGold.copy(alpha = 0.5f), RoundedCornerShape(12.dp))
+                            .padding(horizontal = 12.dp, vertical = 4.dp)
+                    ) {
+                        HexCoinIcon(size = 18.dp)
+                        Text(
+                            text = stringResource(R.string.new_high_score_coins),
+                            fontFamily = DisplayFontFamily,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 15.sp,
+                            color = AccentGold
+                        )
+                    }
+                }
             }
         }
     }
@@ -589,7 +671,8 @@ fun GameOverModal(
     score: Long,
     bestScore: Long,
     isNewRecord: Boolean,
-    onOnceMore: () -> Unit
+    onOnceMore: () -> Unit,
+    onWatchAdToContinue: () -> Unit
 ) {
     val popScale = remember { Animatable(0.86f) }
     LaunchedEffect(Unit) {
@@ -610,7 +693,7 @@ fun GameOverModal(
         Column(
             modifier = Modifier
                 .padding(horizontal = 28.dp)
-                .widthIn(max = 340.dp)
+                .widthIn(max = 350.dp)
                 .fillMaxWidth()
                 .graphicsLayer {
                     scaleX = popScale.value
@@ -619,7 +702,7 @@ fun GameOverModal(
                 .clip(RoundedCornerShape(26.dp))
                 .background(SurfaceModal)
                 .border(1.5.dp, SurfaceModalBorder, RoundedCornerShape(26.dp))
-                .padding(horizontal = 24.dp, vertical = 28.dp),
+                .padding(horizontal = 24.dp, vertical = 26.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             Text(
@@ -631,12 +714,12 @@ fun GameOverModal(
                 color = TextSecondary
             )
 
-            Spacer(Modifier.height(18.dp))
+            Spacer(Modifier.height(16.dp))
 
             if (isNewRecord) {
                 Box(
                     modifier = Modifier
-                        .size(72.dp)
+                        .size(68.dp)
                         .clip(CircleShape)
                         .background(
                             Brush.verticalGradient(
@@ -649,7 +732,7 @@ fun GameOverModal(
                         imageVector = Icons.Rounded.EmojiEvents,
                         contentDescription = null,
                         tint = Color(0xFF7C2D12),
-                        modifier = Modifier.size(40.dp)
+                        modifier = Modifier.size(38.dp)
                     )
                 }
                 Spacer(Modifier.height(8.dp))
@@ -660,12 +743,12 @@ fun GameOverModal(
                     fontSize = 18.sp,
                     color = AccentGold
                 )
-                Spacer(Modifier.height(14.dp))
+                Spacer(Modifier.height(12.dp))
             }
 
             Box(
                 modifier = Modifier
-                    .size(168.dp)
+                    .size(156.dp)
                     .clip(CircleShape)
                     .background(
                         Brush.radialGradient(
@@ -687,7 +770,7 @@ fun GameOverModal(
                         text = score.toString(),
                         fontFamily = DisplayFontFamily,
                         fontWeight = FontWeight.Bold,
-                        fontSize = 38.sp,
+                        fontSize = 36.sp,
                         color = TextPrimary
                     )
                     Spacer(Modifier.height(6.dp))
@@ -719,7 +802,7 @@ fun GameOverModal(
                 }
             }
 
-            Spacer(Modifier.height(24.dp))
+            Spacer(Modifier.height(22.dp))
 
             TactileButton3D(
                 label = stringResource(R.string.action_once_more),
@@ -731,6 +814,223 @@ fun GameOverModal(
                     .fillMaxWidth()
                     .testTag("once_more_button")
             )
+
+            Spacer(Modifier.height(12.dp))
+
+            TactileButton3D(
+                label = stringResource(R.string.action_watch_ad_continue),
+                topColor = Color(0xFF34D399),
+                bottomColor = AccentTealOn,
+                lipColor = Color(0xFF047857),
+                onClick = onWatchAdToContinue,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("watch_ad_continue_button")
+            )
+        }
+    }
+}
+
+@Composable
+fun AdRewardModal(
+    dialog: AdDialogState,
+    onStartWatchAd: () -> Unit,
+    onCancel: () -> Unit
+) {
+    val popScale = remember { Animatable(0.86f) }
+    LaunchedEffect(dialog.target) {
+        popScale.animateTo(1f, spring(dampingRatio = 0.6f, stiffness = Spring.StiffnessMedium))
+    }
+
+    val offerTitle = when (dialog.target) {
+        AdRewardTarget.COINS_200 -> stringResource(R.string.ad_coins_title)
+        AdRewardTarget.FREE_HAMMER -> stringResource(R.string.ad_watching_for_hammer)
+        AdRewardTarget.FREE_SWAP -> stringResource(R.string.ad_watching_for_swap)
+        AdRewardTarget.FREE_UNDO -> stringResource(R.string.ad_watching_for_undo)
+        AdRewardTarget.CONTINUE_GAME -> stringResource(R.string.action_watch_ad_continue)
+    }
+
+    val watchingDetail = when (dialog.target) {
+        AdRewardTarget.COINS_200 -> stringResource(R.string.ad_watching_for_coins)
+        AdRewardTarget.FREE_HAMMER -> stringResource(R.string.ad_watching_for_hammer)
+        AdRewardTarget.FREE_SWAP -> stringResource(R.string.ad_watching_for_swap)
+        AdRewardTarget.FREE_UNDO -> stringResource(R.string.ad_watching_for_undo)
+        AdRewardTarget.CONTINUE_GAME -> stringResource(R.string.ad_watching_for_continue)
+    }
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color.Black.copy(alpha = 0.80f))
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = {}
+            ),
+        contentAlignment = Alignment.Center
+    ) {
+        Box(
+            modifier = Modifier
+                .padding(horizontal = 28.dp)
+                .widthIn(max = 350.dp)
+                .fillMaxWidth()
+                .graphicsLayer {
+                    scaleX = popScale.value
+                    scaleY = popScale.value
+                }
+                .clip(RoundedCornerShape(26.dp))
+                .background(SurfaceModal)
+                .border(1.5.dp, SurfaceModalBorder, RoundedCornerShape(26.dp))
+        ) {
+            if (!dialog.isWatching) {
+                IconButton(
+                    onClick = onCancel,
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(10.dp)
+                        .minimumInteractiveComponentSize()
+                        .testTag("ad_modal_close_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Close,
+                        contentDescription = stringResource(R.string.cd_close),
+                        tint = TextSecondary
+                    )
+                }
+            }
+
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 24.dp, vertical = 26.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                if (!dialog.isWatching) {
+                    Text(
+                        text = offerTitle,
+                        fontFamily = DisplayFontFamily,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 23.sp,
+                        color = TextPrimary,
+                        textAlign = TextAlign.Center
+                    )
+                    Spacer(Modifier.height(10.dp))
+
+                    Box(
+                        modifier = Modifier
+                            .size(86.dp)
+                            .clip(CircleShape)
+                            .background(SurfaceHudPill)
+                            .border(1.5.dp, AccentGold.copy(alpha = 0.45f), CircleShape),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        when (dialog.target) {
+                            AdRewardTarget.COINS_200 -> HexCoinIcon(size = 48.dp)
+                            AdRewardTarget.FREE_HAMMER -> HammerArtwork(Modifier.size(48.dp))
+                            AdRewardTarget.FREE_SWAP -> SwapArtwork(Modifier.size(48.dp))
+                            AdRewardTarget.FREE_UNDO -> UndoArtwork(Modifier.size(48.dp))
+                            AdRewardTarget.CONTINUE_GAME -> Icon(
+                                imageVector = Icons.Rounded.PlayCircle,
+                                contentDescription = null,
+                                tint = AccentTealOn,
+                                modifier = Modifier.size(48.dp)
+                            )
+                        }
+                    }
+
+                    Spacer(Modifier.height(14.dp))
+
+                    if (dialog.target == AdRewardTarget.COINS_200) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(SurfaceHudPill)
+                                .border(1.dp, AccentGold.copy(alpha = 0.5f), RoundedCornerShape(14.dp))
+                                .padding(horizontal = 16.dp, vertical = 7.dp)
+                        ) {
+                            HexCoinIcon(size = 20.dp)
+                            Text(
+                                text = "+200",
+                                fontFamily = DisplayFontFamily,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 20.sp,
+                                color = AccentGold
+                            )
+                        }
+                        Spacer(Modifier.height(10.dp))
+                        Text(
+                            text = stringResource(R.string.ad_coins_subtitle),
+                            fontFamily = BodyFontFamily,
+                            fontSize = 13.sp,
+                            color = TextSecondary,
+                            textAlign = TextAlign.Center
+                        )
+                    } else {
+                        Text(
+                            text = stringResource(R.string.ad_tool_subtitle),
+                            fontFamily = BodyFontFamily,
+                            fontSize = 13.sp,
+                            color = TextSecondary,
+                            textAlign = TextAlign.Center
+                        )
+                    }
+
+                    Spacer(Modifier.height(22.dp))
+
+                    TactileButton3D(
+                        label = stringResource(R.string.action_watch_ad),
+                        topColor = Color(0xFF34D399),
+                        bottomColor = AccentTealOn,
+                        lipColor = Color(0xFF047857),
+                        onClick = onStartWatchAd,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("watch_ad_button")
+                    )
+                } else {
+                    Text(
+                        text = stringResource(R.string.ad_watching_title),
+                        fontFamily = DisplayFontFamily,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 21.sp,
+                        color = AccentGold
+                    )
+                    Spacer(Modifier.height(18.dp))
+                    Box(contentAlignment = Alignment.Center) {
+                        CircularProgressIndicator(
+                            color = Color(0xFF34D399),
+                            trackColor = SurfaceHudPill,
+                            strokeWidth = 5.dp,
+                            modifier = Modifier.size(74.dp)
+                        )
+                        Text(
+                            text = dialog.secondsRemaining.toString(),
+                            fontFamily = DisplayFontFamily,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 26.sp,
+                            color = TextPrimary
+                        )
+                    }
+                    Spacer(Modifier.height(16.dp))
+                    Text(
+                        text = watchingDetail,
+                        fontFamily = DisplayFontFamily,
+                        fontWeight = FontWeight.SemiBold,
+                        fontSize = 16.sp,
+                        color = TextPrimary,
+                        textAlign = TextAlign.Center
+                    )
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        text = stringResource(R.string.ad_seconds_left, dialog.secondsRemaining),
+                        fontFamily = BodyFontFamily,
+                        fontSize = 13.sp,
+                        color = TextSecondary
+                    )
+                }
+            }
         }
     }
 }

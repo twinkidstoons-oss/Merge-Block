@@ -40,4 +40,23 @@
     <string name="praise_so_good">So Good!</string>
     <string name="praise_unbelievable">Unbelievable!</string>
     <string name="next_label">NEXT</string>
+    <string name="cd_add_coins">Get 200 coins by watching an ad</string>
+    <string name="new_high_score_title">New High Score!</string>
+    <string name="new_high_score_coins">+50 Coins</string>
+    <string name="ad_badge">AD</string>
+    <string name="free_badge">FREE</string>
+    <string name="lane_full_message">Lane is full! Try another lane</string>
+    <string name="no_blocks_to_remove">No blocks to remove</string>
+    <string name="ad_coins_title">Get 200 Coins</string>
+    <string name="ad_coins_subtitle">Watch a short ad to receive 200 bonus coins</string>
+    <string name="ad_tool_subtitle">Watch a short ad to unlock this tool for free</string>
+    <string name="action_watch_ad">WATCH AD</string>
+    <string name="action_watch_ad_continue">WATCH AD TO CONTINUE</string>
+    <string name="ad_watching_title">Sponsored Reward</string>
+    <string name="ad_watching_for_coins">Earning +200 Coins…</string>
+    <string name="ad_watching_for_hammer">Unlocking Free Remove…</string>
+    <string name="ad_watching_for_swap">Unlocking Free Swap…</string>
+    <string name="ad_watching_for_undo">Unlocking Free Undo…</string>
+    <string name="ad_watching_for_continue">Clearing lanes to continue…</string>
+    <string name="ad_seconds_left">Reward in %1$ds</string>
 </resources>

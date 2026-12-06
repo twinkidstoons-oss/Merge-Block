@@ -96,6 +96,28 @@ enum class TutorialStep {
     COMPLETED
 }
 
+enum class AdRewardTarget {
+    COINS_200,
+    FREE_HAMMER,
+    FREE_SWAP,
+    FREE_UNDO,
+    CONTINUE_GAME
+}
+
+@Immutable
+data class AdDialogState(
+    val target: AdRewardTarget,
+    val isWatching: Boolean = false,
+    val secondsRemaining: Int = 3
+)
+
+@Immutable
+data class NewHighScoreBanner(
+    val id: Long,
+    val score: Long,
+    val coinBonus: Int = 50
+)
+
 @Immutable
 data class GameUiState(
     val board: List<List<BlockCell?>> = List(BOARD_ROWS) { List(BOARD_COLS) { null } },
@@ -115,6 +137,14 @@ data class GameUiState(
     val isPaused: Boolean = false,
     val isGameOver: Boolean = false,
     val isNewRecord: Boolean = false,
+    val runStartingBestScore: Long = 0L,
+    val hasCelebratedHighScoreThisRun: Boolean = false,
+    val newHighScoreBanner: NewHighScoreBanner? = null,
+    val activeToolIsFree: Boolean = false,
+    val freeHammerCount: Int = 0,
+    val freeSwapCount: Int = 0,
+    val freeUndoCount: Int = 0,
+    val adDialog: AdDialogState? = null,
     val stageUnlockDialog: StageUnlockDialog? = null,
     val soundEnabled: Boolean = true,
     val vibrationEnabled: Boolean = true,

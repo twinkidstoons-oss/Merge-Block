@@ -119,8 +119,11 @@ fun GameScreen(
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
 
-    BackHandler(enabled = state.toolMode != ToolMode.NONE || state.isPaused) {
-        if (state.toolMode != ToolMode.NONE) {
+    BackHandler(enabled = state.adDialog != null || state.toolMode != ToolMode.NONE || state.isPaused) {
+        val ad = state.adDialog
+        if (ad != null) {
+            if (!ad.isWatching) viewModel.cancelAdDialog()
+        } else if (state.toolMode != ToolMode.NONE) {
             viewModel.cancelToolMode()
         } else if (state.isPaused) {
             viewModel.togglePause()
@@ -175,6 +178,7 @@ fun GameScreen(
                 state = state,
                 onPauseClick = viewModel::togglePause,
                 onSoundToggle = viewModel::toggleSound,
+                onAddCoinsClick = viewModel::openCoinsAdPopup,
                 onHammerClick = viewModel::activateHammerTool,
                 onSwapClick = viewModel::activateSwapTool,
                 onUndoClick = viewModel::useUndoTool
@@ -231,6 +235,9 @@ fun GameScreen(
             }
         }
 
+        // Mid-game New High Score + 50 Coins celebration banner
+        NewHighScoreOverlay(banner = state.newHighScoreBanner)
+
         if (state.isPaused) {
             PauseModal(
                 soundEnabled = state.soundEnabled,
@@ -256,7 +263,17 @@ fun GameScreen(
                 score = state.score,
                 bestScore = state.bestScore,
                 isNewRecord = state.isNewRecord,
-                onOnceMore = viewModel::restartGame
+                onOnceMore = viewModel::restartGame,
+                onWatchAdToContinue = viewModel::watchAdToContinue
+            )
+        }
+
+        val adDialog = state.adDialog
+        if (adDialog != null) {
+            AdRewardModal(
+                dialog = adDialog,
+                onStartWatchAd = viewModel::startWatchingAd,
+                onCancel = viewModel::cancelAdDialog
             )
         }
     }
@@ -267,6 +284,7 @@ private fun TopHudSection(
     state: GameUiState,
     onPauseClick: () -> Unit,
     onSoundToggle: () -> Unit,
+    onAddCoinsClick: () -> Unit,
     onHammerClick: () -> Unit,
     onSwapClick: () -> Unit,
     onUndoClick: () -> Unit
@@ -392,11 +410,12 @@ private fun TopHudSection(
         ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 CoinCounterPill(
                     coins = state.coins,
                     pulseTick = state.coinPulseTick,
+                    onAddCoinsClick = onAddCoinsClick,
                     modifier = Modifier.testTag("coins_pill")
                 )
 
@@ -406,9 +425,9 @@ private fun TopHudSection(
                         .clip(RoundedCornerShape(12.dp))
                         .background(SurfaceHudPill.copy(alpha = 0.72f))
                         .border(1.dp, SurfaceLaneBorder, RoundedCornerShape(12.dp))
-                        .padding(horizontal = 8.dp, vertical = 5.dp),
+                        .padding(horizontal = 7.dp, vertical = 5.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
                     Text(
                         text = stringResource(R.string.next_label),
@@ -419,7 +438,7 @@ private fun TopHudSection(
                     )
                     Block3D(
                         value = state.nextShootValue,
-                        modifier = Modifier.size(22.dp),
+                        modifier = Modifier.size(21.dp),
                         cornerRadius = 5.dp
                     )
                 }
@@ -427,12 +446,16 @@ private fun TopHudSection(
 
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
             ) {
+                val hammerBlocksOk = GameEngine.countBlocks(state.board) > 0
+                val swapBlocksOk = GameEngine.countBlocks(state.board) >= 2
                 PowerUpToolButton(
                     kind = ToolIconKind.HAMMER,
                     cost = COST_HAMMER,
-                    affordable = state.coins >= COST_HAMMER && GameEngine.countBlocks(state.board) > 0,
+                    affordable = (state.coins >= COST_HAMMER || state.freeHammerCount > 0) && hammerBlocksOk,
+                    showAdBadge = state.coins < COST_HAMMER && state.freeHammerCount == 0,
+                    freeCount = state.freeHammerCount,
                     isActive = state.toolMode == ToolMode.REMOVE,
                     contentDesc = stringResource(R.string.cd_hammer_tool),
                     onClick = onHammerClick,
@@ -441,7 +464,9 @@ private fun TopHudSection(
                 PowerUpToolButton(
                     kind = ToolIconKind.SWAP,
                     cost = COST_SWAP,
-                    affordable = state.coins >= COST_SWAP && GameEngine.countBlocks(state.board) >= 2,
+                    affordable = (state.coins >= COST_SWAP || state.freeSwapCount > 0) && swapBlocksOk,
+                    showAdBadge = state.coins < COST_SWAP && state.freeSwapCount == 0,
+                    freeCount = state.freeSwapCount,
                     isActive = state.toolMode == ToolMode.SWAP,
                     contentDesc = stringResource(R.string.cd_swap_tool),
                     onClick = onSwapClick,
@@ -450,7 +475,9 @@ private fun TopHudSection(
                 PowerUpToolButton(
                     kind = ToolIconKind.UNDO,
                     cost = COST_UNDO,
-                    affordable = state.coins >= COST_UNDO && state.canUndo,
+                    affordable = (state.coins >= COST_UNDO || state.freeUndoCount > 0) && state.canUndo,
+                    showAdBadge = state.coins < COST_UNDO && state.freeUndoCount == 0,
+                    freeCount = state.freeUndoCount,
                     isActive = false,
                     contentDesc = stringResource(R.string.cd_undo_tool),
                     onClick = onUndoClick,
@@ -660,16 +687,16 @@ private fun BoardAndShooterSection(
                             val animX by animateDpAsState(
                                 targetValue = (cellSize + gapDp) * c,
                                 animationSpec = spring(
-                                    dampingRatio = 0.85f,
-                                    stiffness = Spring.StiffnessMediumLow
+                                    dampingRatio = 0.80f,
+                                    stiffness = 220f
                                 ),
                                 label = "block_x"
                             )
                             val animY by animateDpAsState(
                                 targetValue = (cellSize + gapDp) * r,
                                 animationSpec = spring(
-                                    dampingRatio = 0.84f,
-                                    stiffness = Spring.StiffnessMediumLow
+                                    dampingRatio = 0.80f,
+                                    stiffness = 220f
                                 ),
                                 label = "block_y"
                             )
@@ -709,8 +736,8 @@ private fun BoardAndShooterSection(
                             flightY.animateTo(
                                 targetValue = destY,
                                 animationSpec = tween(
-                                    durationMillis = 215,
-                                    easing = CubicBezierEasing(0.22f, 1f, 0.36f, 1f)
+                                    durationMillis = 365,
+                                    easing = CubicBezierEasing(0.18f, 0.90f, 0.30f, 1f)
                                 )
                             )
                         }
@@ -747,10 +774,10 @@ private fun BoardAndShooterSection(
                         val floatY = remember { Animatable(0f) }
                         val alphaAnim = remember { Animatable(1f) }
                         LaunchedEffect(popup.id) {
-                            floatY.animateTo(-38f, tween(850, easing = FastOutSlowInEasing))
+                            floatY.animateTo(-42f, tween(1050, easing = FastOutSlowInEasing))
                         }
                         LaunchedEffect(popup.id) {
-                            alphaAnim.animateTo(0f, tween(850, delayMillis = 220))
+                            alphaAnim.animateTo(0f, tween(1050, delayMillis = 320))
                         }
                         val targetX = (cellSize + gapDp) * popup.col
                         val targetY = (cellSize + gapDp) * popup.row
@@ -782,10 +809,10 @@ private fun BoardAndShooterSection(
                         val floatY = remember { Animatable(0f) }
                         val alphaAnim = remember { Animatable(1f) }
                         LaunchedEffect(scorePopup.id) {
-                            floatY.animateTo(-28f, tween(780, easing = FastOutSlowInEasing))
+                            floatY.animateTo(-32f, tween(960, easing = FastOutSlowInEasing))
                         }
                         LaunchedEffect(scorePopup.id) {
-                            alphaAnim.animateTo(0f, tween(780, delayMillis = 220))
+                            alphaAnim.animateTo(0f, tween(960, delayMillis = 300))
                         }
                         val targetX = (cellSize + gapDp) * scorePopup.col + cellSize * 0.12f
                         val targetY = (cellSize + gapDp) * scorePopup.row - 6.dp

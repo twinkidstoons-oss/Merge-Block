@@ -66,23 +66,23 @@ fun Block3D(
     LaunchedEffect(Unit) {
         scaleXAnim.snapTo(1.08f)
         scaleYAnim.snapTo(0.90f)
-        scaleXAnim.animateTo(1f, spring(dampingRatio = 0.64f, stiffness = Spring.StiffnessMediumLow))
+        scaleXAnim.animateTo(1f, spring(dampingRatio = 0.56f, stiffness = 240f))
     }
     LaunchedEffect(Unit) {
-        scaleYAnim.animateTo(1f, spring(dampingRatio = 0.64f, stiffness = Spring.StiffnessMediumLow))
+        scaleYAnim.animateTo(1f, spring(dampingRatio = 0.56f, stiffness = 240f))
     }
 
     // Merge pop squash-and-stretch
     LaunchedEffect(mergeGeneration) {
         if (mergeGeneration > 0) {
-            scaleXAnim.snapTo(1.16f)
-            scaleYAnim.snapTo(0.86f)
-            scaleXAnim.animateTo(1f, spring(dampingRatio = 0.58f, stiffness = Spring.StiffnessLow))
+            scaleXAnim.snapTo(1.22f)
+            scaleYAnim.snapTo(0.82f)
+            scaleXAnim.animateTo(1f, spring(dampingRatio = 0.50f, stiffness = 175f))
         }
     }
     LaunchedEffect(mergeGeneration) {
         if (mergeGeneration > 0) {
-            scaleYAnim.animateTo(1f, spring(dampingRatio = 0.58f, stiffness = Spring.StiffnessLow))
+            scaleYAnim.animateTo(1f, spring(dampingRatio = 0.50f, stiffness = 175f))
         }
     }
 
