@@ -118,6 +118,46 @@ data class NewHighScoreBanner(
     val coinBonus: Int = 50
 )
 
+enum class DailyRewardType {
+    COINS_100,
+    FREE_UNDO_2,
+    INFINITY_HINTS_15M,
+    COINS_200,
+    FREE_SWAP_2,
+    COINS_300,
+    FREE_HAMMER_2,
+    COINS_500
+}
+
+@Immutable
+data class DailyRewardSlice(
+    val type: DailyRewardType,
+    val wheelLabel: String
+)
+
+val DAILY_REWARD_SLICES: List<DailyRewardSlice> = listOf(
+    DailyRewardSlice(DailyRewardType.COINS_100, "100\nCoins"),
+    DailyRewardSlice(DailyRewardType.FREE_UNDO_2, "2 Free\nUndo"),
+    DailyRewardSlice(DailyRewardType.INFINITY_HINTS_15M, "15m ∞\nHints"),
+    DailyRewardSlice(DailyRewardType.COINS_200, "200\nCoins"),
+    DailyRewardSlice(DailyRewardType.FREE_SWAP_2, "2 Free\nSwap"),
+    DailyRewardSlice(DailyRewardType.COINS_300, "300\nCoins"),
+    DailyRewardSlice(DailyRewardType.FREE_HAMMER_2, "2 Free\nRemove"),
+    DailyRewardSlice(DailyRewardType.COINS_500, "500\nCoins")
+)
+
+const val INFINITY_HINTS_DURATION_MS = 15L * 60L * 1000L
+const val DAILY_REWARD_COOLDOWN_MS = 6L * 60L * 60L * 1000L
+
+@Immutable
+data class DailyRewardDialogState(
+    val isOpen: Boolean = false,
+    val alreadyClaimedToday: Boolean = false,
+    val isSpinning: Boolean = false,
+    val targetSliceIndex: Int? = null,
+    val wonReward: DailyRewardType? = null
+)
+
 @Immutable
 data class GameUiState(
     val board: List<List<BlockCell?>> = List(BOARD_ROWS) { List(BOARD_COLS) { null } },
@@ -144,6 +184,12 @@ data class GameUiState(
     val freeHammerCount: Int = 0,
     val freeSwapCount: Int = 0,
     val freeUndoCount: Int = 0,
+    val infinityHintsUntilMs: Long = 0L,
+    val infinityHintsRemainingSec: Int = 0,
+    val nextDailyRewardAtMs: Long = 0L,
+    val dailyRewardCooldownSec: Int = 0,
+    val dailyRewardAvailableToday: Boolean = false,
+    val dailyRewardDialog: DailyRewardDialogState = DailyRewardDialogState(),
     val adDialog: AdDialogState? = null,
     val stageUnlockDialog: StageUnlockDialog? = null,
     val soundEnabled: Boolean = true,

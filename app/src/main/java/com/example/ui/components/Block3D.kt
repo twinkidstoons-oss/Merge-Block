@@ -46,6 +46,9 @@ import com.example.ui.theme.AccentGold
 import com.example.ui.theme.DisplayFontFamily
 import com.example.ui.theme.styleForBlockValue
 
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.launch
+
 @Composable
 fun Block3D(
     value: Long,
@@ -59,30 +62,38 @@ fun Block3D(
     onClick: (() -> Unit)? = null
 ) {
     val style = remember(value) { styleForBlockValue(value) }
-    val scaleXAnim = remember { Animatable(0.82f) }
-    val scaleYAnim = remember { Animatable(0.82f) }
+    val scaleXAnim = remember { Animatable(1f) }
+    val scaleYAnim = remember { Animatable(1f) }
 
-    // Entry squash-and-stretch
+    // Entry squash-and-stretch (atomic snap then parallel restore so scale never gets stuck)
     LaunchedEffect(Unit) {
-        scaleXAnim.snapTo(1.08f)
-        scaleYAnim.snapTo(0.90f)
-        scaleXAnim.animateTo(1f, spring(dampingRatio = 0.56f, stiffness = 240f))
-    }
-    LaunchedEffect(Unit) {
-        scaleYAnim.animateTo(1f, spring(dampingRatio = 0.56f, stiffness = 240f))
-    }
-
-    // Merge pop squash-and-stretch
-    LaunchedEffect(mergeGeneration) {
-        if (mergeGeneration > 0) {
-            scaleXAnim.snapTo(1.22f)
-            scaleYAnim.snapTo(0.82f)
-            scaleXAnim.animateTo(1f, spring(dampingRatio = 0.50f, stiffness = 175f))
+        if (mergeGeneration == 0) {
+            scaleXAnim.snapTo(1.06f)
+            scaleYAnim.snapTo(0.92f)
+            coroutineScope {
+                launch {
+                    scaleXAnim.animateTo(1f, spring(dampingRatio = 0.62f, stiffness = 260f))
+                }
+                launch {
+                    scaleYAnim.animateTo(1f, spring(dampingRatio = 0.62f, stiffness = 260f))
+                }
+            }
         }
     }
+
+    // Merge pop squash-and-stretch (atomic snap then parallel restore)
     LaunchedEffect(mergeGeneration) {
         if (mergeGeneration > 0) {
-            scaleYAnim.animateTo(1f, spring(dampingRatio = 0.50f, stiffness = 175f))
+            scaleXAnim.snapTo(1.18f)
+            scaleYAnim.snapTo(0.84f)
+            coroutineScope {
+                launch {
+                    scaleXAnim.animateTo(1f, spring(dampingRatio = 0.54f, stiffness = 200f))
+                }
+                launch {
+                    scaleYAnim.animateTo(1f, spring(dampingRatio = 0.54f, stiffness = 200f))
+                }
+            }
         }
     }
 

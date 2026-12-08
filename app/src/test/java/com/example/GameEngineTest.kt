@@ -154,4 +154,20 @@ class GameEngineTest {
             assertEquals(BOARD_ROWS - 2, GameEngine.columnHeight(resumed, c))
         }
     }
+
+    @Test
+    fun dailyRewardsWheelContainsAllRequestedRewards() {
+        val types = com.example.model.DAILY_REWARD_SLICES.map { it.type }.toSet()
+        assertEquals(8, com.example.model.DAILY_REWARD_SLICES.size)
+        assertTrue(com.example.model.DailyRewardType.COINS_100 in types)
+        assertTrue(com.example.model.DailyRewardType.COINS_200 in types)
+        assertTrue(com.example.model.DailyRewardType.COINS_300 in types)
+        assertTrue(com.example.model.DailyRewardType.COINS_500 in types)
+        assertTrue(com.example.model.DailyRewardType.INFINITY_HINTS_15M in types)
+        assertTrue(com.example.model.DailyRewardType.FREE_SWAP_2 in types)
+        assertTrue(com.example.model.DailyRewardType.FREE_UNDO_2 in types)
+        assertTrue(com.example.model.DailyRewardType.FREE_HAMMER_2 in types)
+        assertEquals(15L * 60L * 1000L, com.example.model.INFINITY_HINTS_DURATION_MS)
+        assertEquals(6L * 60L * 60L * 1000L, com.example.model.DAILY_REWARD_COOLDOWN_MS)
+    }
 }

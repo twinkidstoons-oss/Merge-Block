@@ -16,11 +16,13 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.slideInVertically
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -31,6 +33,7 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -38,7 +41,6 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -49,18 +51,22 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shadow
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
 import com.example.ui.components.Block3D
-import com.example.ui.components.MergeSplashBurst
 import com.example.ui.components.SunburstRays
 import com.example.ui.theme.AccentCyan
 import com.example.ui.theme.AccentGold
@@ -91,185 +97,215 @@ fun IntroLoadingScreen(
         }.getOrDefault(false)
     }
 
-    val approachProgress = remember { Animatable(0f) }
+    val logoScale = remember { Animatable(0.68f) }
+    val logoAlpha = remember { Animatable(0f) }
     val loadingProgress = remember { Animatable(0f) }
-    val heroScale = remember { Animatable(0.85f) }
-    var merged by remember { mutableStateOf(false) }
-    var mergeGen by remember { mutableIntStateOf(0) }
     var showTitle by remember { mutableStateOf(false) }
 
     LaunchedEffect(Unit) {
         if (reducedMotion) {
-            merged = true
-            mergeGen = 1
+            logoScale.snapTo(1f)
+            logoAlpha.snapTo(1f)
             showTitle = true
-            heroScale.snapTo(1f)
             loadingProgress.snapTo(1f)
-            delay(320L)
+            delay(300L)
             onFinished()
             return@LaunchedEffect
         }
 
-        // Start progress bar & title reveal smoothly in parallel
         launch {
-            loadingProgress.animateTo(
+            logoAlpha.animateTo(1f, tween(340))
+        }
+        launch {
+            logoScale.animateTo(
                 targetValue = 1f,
-                animationSpec = tween(
-                    durationMillis = 1850,
-                    easing = CubicBezierEasing(0.25f, 0.8f, 0.35f, 1f)
-                )
+                animationSpec = spring(dampingRatio = 0.54f, stiffness = Spring.StiffnessMediumLow)
             )
         }
         launch {
-            delay(180L)
+            delay(220L)
             showTitle = true
         }
-
-        // Phase 1: Two 3D [2] blocks glide toward center
-        approachProgress.animateTo(
+        loadingProgress.animateTo(
             targetValue = 1f,
             animationSpec = tween(
-                durationMillis = 560,
-                easing = CubicBezierEasing(0.32f, 0f, 0.2f, 1f)
+                durationMillis = 2000,
+                easing = CubicBezierEasing(0.22f, 0.85f, 0.32f, 1f)
             )
         )
-
-        // Phase 2: Collide & merge into glowing 3D [4] cube
-        merged = true
-        mergeGen = 1
-        heroScale.snapTo(1.18f)
-        heroScale.animateTo(
-            targetValue = 1f,
-            animationSpec = spring(dampingRatio = 0.52f, stiffness = Spring.StiffnessMediumLow)
-        )
-
-        // Wait for loading bar completion + crisp hold
-        delay(850L)
+        delay(260L)
         onFinished()
     }
 
-    val shimmerTransition = rememberInfiniteTransition(label = "intro_shimmer")
-    val shimmerFraction by shimmerTransition.animateFloat(
-        initialValue = -0.3f,
-        targetValue = 1.3f,
+    val infinite = rememberInfiniteTransition(label = "intro_fx")
+    val shimmerFraction by infinite.animateFloat(
+        initialValue = -0.35f,
+        targetValue = 1.35f,
         animationSpec = infiniteRepeatable(
-            animation = tween(1100, easing = LinearEasing),
+            animation = tween(1150, easing = LinearEasing),
             repeatMode = RepeatMode.Restart
         ),
         label = "shimmer_x"
     )
-    val floatBob by shimmerTransition.animateFloat(
-        initialValue = -4f,
-        targetValue = 4f,
+    val floatBob by infinite.animateFloat(
+        initialValue = -5f,
+        targetValue = 5f,
         animationSpec = infiniteRepeatable(
-            animation = tween(1400, easing = FastOutSlowInEasing),
+            animation = tween(1500, easing = FastOutSlowInEasing),
             repeatMode = RepeatMode.Reverse
         ),
         label = "float_bob"
     )
-
-    val density = LocalDensity.current
+    val ringOrbit by infinite.animateFloat(
+        initialValue = 0f,
+        targetValue = 360f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(6200, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart
+        ),
+        label = "ring_orbit"
+    )
 
     Box(
         modifier = modifier
             .fillMaxSize()
-            .background(Brush.verticalGradient(listOf(BgObsidianTop, BgObsidianBottom)))
+            .background(
+                Brush.verticalGradient(
+                    colors = listOf(Color(0xFF0E1226), BgObsidianTop, BgObsidianBottom)
+                )
+            )
             .windowInsetsPadding(WindowInsets.safeDrawing)
             .testTag("intro_loading_screen"),
         contentAlignment = Alignment.Center
     ) {
-        // Soft ambient studio spotlight + sunburst rays
+        // Studio radial lighting backdrop
         Canvas(modifier = Modifier.fillMaxSize()) {
             drawCircle(
                 brush = Brush.radialGradient(
                     colors = listOf(
-                        Color(0xFF28315E).copy(alpha = 0.55f),
-                        Color(0xFF191E38).copy(alpha = 0.25f),
+                        Color(0xFF28356E).copy(alpha = 0.58f),
+                        Color(0xFF171E40).copy(alpha = 0.24f),
                         Color.Transparent
                     ),
-                    center = Offset(size.width * 0.5f, size.height * 0.44f),
-                    radius = size.maxDimension * 0.50f
+                    center = Offset(size.width * 0.5f, size.height * 0.41f),
+                    radius = size.maxDimension * 0.52f
                 ),
-                radius = size.maxDimension * 0.50f,
-                center = Offset(size.width * 0.5f, size.height * 0.44f)
+                radius = size.maxDimension * 0.52f,
+                center = Offset(size.width * 0.5f, size.height * 0.41f)
             )
         }
 
         SunburstRays(
             modifier = Modifier
-                .size(280.dp)
-                .offset(y = (-44).dp)
-                .graphicsLayer { alpha = if (merged) 0.72f else 0.28f },
-            color = if (merged) AccentGold else AccentCyan
+                .size(320.dp)
+                .offset(y = (-54).dp)
+                .graphicsLayer { alpha = 0.55f },
+            color = AccentGold
         )
 
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 32.dp),
+                .padding(horizontal = 28.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center
         ) {
-            // Animated 3D Cube Fusion Stage
-            val stageSize = 180.dp
-            val stagePx = with(density) { stageSize.toPx() }
-            val heroPx = with(density) { 92.dp.toPx() }
-
+            // Premium 3D Logo Crest + Orbital Halo + Floating Accent Blocks
             Box(
                 modifier = Modifier
-                    .size(stageSize)
-                    .offset(y = if (merged) floatBob.dp else 0.dp),
+                    .size(220.dp)
+                    .offset(y = if (reducedMotion) 0.dp else floatBob.dp),
                 contentAlignment = Alignment.Center
             ) {
-                if (!merged) {
-                    val spread = 66.dp * (1f - approachProgress.value)
-                    val enterAlpha = (0.25f + approachProgress.value * 0.75f).coerceIn(0f, 1f)
-                    val enterScale = 0.76f + approachProgress.value * 0.24f
+                // Rotating dual-tone luminous arc ring around crest
+                Canvas(modifier = Modifier.fillMaxSize()) {
+                    val arcR = size.minDimension * 0.42f
+                    rotate(degrees = ringOrbit, pivot = center) {
+                        drawArc(
+                            brush = Brush.sweepGradient(
+                                colors = listOf(
+                                    Color.Transparent,
+                                    AccentCyan.copy(alpha = 0.85f),
+                                    AccentGold.copy(alpha = 0.90f),
+                                    Color.Transparent
+                                )
+                            ),
+                            startAngle = 0f,
+                            sweepAngle = 210f,
+                            useCenter = false,
+                            topLeft = Offset(center.x - arcR, center.y - arcR),
+                            size = androidx.compose.ui.geometry.Size(arcR * 2f, arcR * 2f),
+                            style = Stroke(width = 3.2.dp.toPx(), cap = StrokeCap.Round)
+                        )
+                    }
+                }
 
-                    Block3D(
-                        value = 2L,
-                        cornerRadius = 14.dp,
-                        modifier = Modifier
-                            .offset(x = -spread)
-                            .size(74.dp)
-                            .graphicsLayer {
-                                alpha = enterAlpha
-                                scaleX = enterScale
-                                scaleY = enterScale
-                                rotationZ = -8f * (1f - approachProgress.value)
-                            }
+                // Floating ambient mini 3D blocks for depth
+                Block3D(
+                    value = 2L,
+                    cornerRadius = 7.dp,
+                    modifier = Modifier
+                        .align(Alignment.TopStart)
+                        .offset(x = 12.dp, y = 26.dp - (floatBob * 0.6f).dp)
+                        .size(34.dp)
+                        .graphicsLayer {
+                            alpha = logoAlpha.value * 0.92f
+                            rotationZ = -14f
+                        }
+                )
+                Block3D(
+                    value = 8L,
+                    cornerRadius = 7.dp,
+                    modifier = Modifier
+                        .align(Alignment.BottomEnd)
+                        .offset(x = (-10).dp, y = (-20).dp + (floatBob * 0.6f).dp)
+                        .size(36.dp)
+                        .graphicsLayer {
+                            alpha = logoAlpha.value * 0.92f
+                            rotationZ = 12f
+                        }
+                )
+
+                // Premium 3D Logo Badge Frame
+                Box(
+                    modifier = Modifier
+                        .size(144.dp)
+                        .graphicsLayer {
+                            alpha = logoAlpha.value
+                            scaleX = logoScale.value
+                            scaleY = logoScale.value
+                        }
+                        .clip(RoundedCornerShape(34.dp))
+                        .background(Color(0xFF10162E))
+                        .border(
+                            width = 2.2.dp,
+                            brush = Brush.linearGradient(
+                                colors = listOf(AccentGold, AccentCyan, AccentIndigo)
+                            ),
+                            shape = RoundedCornerShape(34.dp)
+                        )
+                ) {
+                    Image(
+                        painter = painterResource(id = R.drawable.img_merge_block_logo_1796701963310),
+                        contentDescription = stringResource(R.string.intro_title),
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize()
                     )
-                    Block3D(
-                        value = 2L,
-                        cornerRadius = 14.dp,
-                        modifier = Modifier
-                            .offset(x = spread)
-                            .size(74.dp)
-                            .graphicsLayer {
-                                alpha = enterAlpha
-                                scaleX = enterScale
-                                scaleY = enterScale
-                                rotationZ = 8f * (1f - approachProgress.value)
-                            }
-                    )
-                } else {
-                    MergeSplashBurst(
-                        value = 512L,
-                        centerX = stagePx * 0.5f,
-                        centerY = stagePx * 0.5f,
-                        cellSize = heroPx
-                    )
-                    Block3D(
-                        value = 4L,
-                        mergeGeneration = mergeGen,
-                        cornerRadius = 16.dp,
-                        modifier = Modifier
-                            .size(92.dp)
-                            .graphicsLayer {
-                                scaleX = heroScale.value
-                                scaleY = heroScale.value
-                            }
-                    )
+                    // Sweeping specular glass reflection
+                    Canvas(modifier = Modifier.fillMaxSize()) {
+                        val xCenter = size.width * shimmerFraction
+                        drawRect(
+                            brush = Brush.linearGradient(
+                                colors = listOf(
+                                    Color.Transparent,
+                                    Color.White.copy(alpha = 0.22f),
+                                    Color.Transparent
+                                ),
+                                start = Offset(xCenter - 40f, 0f),
+                                end = Offset(xCenter + 40f, size.height)
+                            )
+                        )
+                    }
                 }
             }
 
@@ -278,7 +314,7 @@ fun IntroLoadingScreen(
             // Staggered Title Reveal: "Merge & Block"
             AnimatedVisibility(
                 visible = showTitle,
-                enter = fadeIn(tween(380)) + slideInVertically(
+                enter = fadeIn(tween(400)) + slideInVertically(
                     initialOffsetY = { it / 3 },
                     animationSpec = spring(dampingRatio = 0.7f, stiffness = Spring.StiffnessMediumLow)
                 )
@@ -286,22 +322,53 @@ fun IntroLoadingScreen(
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     Text(
                         text = stringResource(R.string.intro_title),
+                        textAlign = TextAlign.Center,
                         style = TextStyle(
                             fontFamily = DisplayFontFamily,
                             fontWeight = FontWeight.Bold,
-                            fontSize = 36.sp,
-                            letterSpacing = 0.8.sp,
+                            fontSize = 38.sp,
+                            letterSpacing = 1.0.sp,
                             brush = Brush.verticalGradient(
-                                colors = listOf(Color.White, Color(0xFFBAE6FD))
+                                colors = listOf(Color.White, Color(0xFFBAE6FD), AccentCyan)
                             ),
                             shadow = Shadow(
-                                color = Color.Black.copy(alpha = 0.55f),
-                                offset = Offset(0f, 5f),
-                                blurRadius = 10f
+                                color = Color.Black.copy(alpha = 0.65f),
+                                offset = Offset(0f, 6f),
+                                blurRadius = 12f
                             )
                         )
                     )
                     Spacer(Modifier.height(6.dp))
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .width(24.dp)
+                                .height(2.dp)
+                                .background(
+                                    Brush.horizontalGradient(listOf(Color.Transparent, AccentGold))
+                                )
+                        )
+                        Text(
+                            text = stringResource(R.string.intro_subtitle),
+                            fontFamily = DisplayFontFamily,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 11.sp,
+                            letterSpacing = 2.6.sp,
+                            color = AccentGold
+                        )
+                        Box(
+                            modifier = Modifier
+                                .width(24.dp)
+                                .height(2.dp)
+                                .background(
+                                    Brush.horizontalGradient(listOf(AccentGold, Color.Transparent))
+                                )
+                        )
+                    }
+                    Spacer(Modifier.height(8.dp))
                     Text(
                         text = stringResource(R.string.intro_loading),
                         fontFamily = BodyFontFamily,
@@ -312,18 +379,20 @@ fun IntroLoadingScreen(
                 }
             }
 
-            Spacer(Modifier.height(26.dp))
+            Spacer(Modifier.height(28.dp))
 
             // Sleek 3D Progress Bar with Shimmer & Tabular Percentage
             val pct = (loadingProgress.value * 100).toInt().coerceIn(0, 100)
             Column(
                 horizontalAlignment = Alignment.CenterHorizontally,
-                modifier = Modifier.widthIn(max = 240.dp).fillMaxWidth()
+                modifier = Modifier
+                    .widthIn(max = 248.dp)
+                    .fillMaxWidth()
             ) {
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(12.dp)
+                        .height(13.dp)
                         .clip(RoundedCornerShape(8.dp))
                         .background(SurfaceLaneWell)
                         .border(1.dp, SurfaceLaneBorder, RoundedCornerShape(8.dp))
@@ -336,18 +405,17 @@ fun IntroLoadingScreen(
                             .clip(RoundedCornerShape(6.dp))
                             .background(
                                 Brush.horizontalGradient(
-                                    colors = listOf(AccentIndigo, AccentCyan, Color(0xFF7DD3FC))
+                                    colors = listOf(AccentIndigo, AccentCyan, AccentGold)
                                 )
                             )
                     ) {
-                        // Moving glossy specular highlight
                         Canvas(modifier = Modifier.fillMaxSize()) {
                             val xCenter = size.width * shimmerFraction
                             drawRect(
                                 brush = Brush.horizontalGradient(
                                     colors = listOf(
                                         Color.Transparent,
-                                        Color.White.copy(alpha = 0.45f),
+                                        Color.White.copy(alpha = 0.50f),
                                         Color.Transparent
                                     ),
                                     startX = xCenter - size.height * 2f,
@@ -362,10 +430,13 @@ fun IntroLoadingScreen(
 
                 Text(
                     text = "$pct%",
-                    fontFamily = DisplayFontFamily,
-                    fontWeight = FontWeight.SemiBold,
-                    fontSize = 13.sp,
-                    color = AccentCyan
+                    style = TextStyle(
+                        fontFamily = DisplayFontFamily,
+                        fontWeight = FontWeight.SemiBold,
+                        fontSize = 13.sp,
+                        color = AccentCyan,
+                        fontFeatureSettings = "tnum"
+                    )
                 )
             }
         }

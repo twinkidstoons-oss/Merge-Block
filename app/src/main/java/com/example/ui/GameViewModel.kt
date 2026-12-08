@@ -21,10 +21,15 @@ import com.example.model.COST_HAMMER
 import com.example.model.COST_SWAP
 import com.example.model.COST_UNDO
 import com.example.model.ComboPopup
+import com.example.model.DAILY_REWARD_COOLDOWN_MS
+import com.example.model.DAILY_REWARD_SLICES
+import com.example.model.DailyRewardDialogState
+import com.example.model.DailyRewardType
 import com.example.model.FlyingCoin
 import com.example.model.GameSnapshot
 import com.example.model.GameUiState
 import com.example.model.GridPos
+import com.example.model.INFINITY_HINTS_DURATION_MS
 import com.example.model.NewHighScoreBanner
 import com.example.model.PraiseBanner
 import com.example.model.ProjectileState
@@ -40,6 +45,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlin.random.Random
 
 class GameViewModel(application: Application) : AndroidViewModel(application) {
 
@@ -56,6 +62,8 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
     private var praiseJob: Job? = null
     private var highScoreJob: Job? = null
     private var adCountdownJob: Job? = null
+    private var infinityTickerJob: Job? = null
+    private var dailyCooldownJob: Job? = null
     private var shotsFiredCount = 0
 
     init {
@@ -71,6 +79,18 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             val initialBoard = saved.savedBoard ?: GameEngine.emptyBoard()
             val hasBlocks = GameEngine.countBlocks(initialBoard) > 0
             val restoredScore = if (hasBlocks) saved.savedScore else 0L
+
+            val nowMs = System.currentTimeMillis()
+            val validInfinityUntil = if (saved.infinityHintsUntilMs > nowMs) saved.infinityHintsUntilMs else 0L
+            val remainingSec = if (validInfinityUntil > nowMs) {
+                ((validInfinityUntil - nowMs + 999L) / 1000L).toInt()
+            } else 0
+            val nextDailyAt = if (saved.nextDailyRewardAtMs > nowMs) saved.nextDailyRewardAtMs else 0L
+            val dailyCooldownSec = if (nextDailyAt > nowMs) {
+                ((nextDailyAt - nowMs + 999L) / 1000L).toInt()
+            } else 0
+            val dailyAvailable = dailyCooldownSec == 0
+
             _uiState.update {
                 it.copy(
                     board = initialBoard,
@@ -86,6 +106,18 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                     nextShootValue = if (hasBlocks && saved.savedNextShoot in listOf(2L, 4L, 8L, 16L, 32L)) {
                         saved.savedNextShoot
                     } else 4L,
+                    freeHammerCount = saved.freeHammerCount,
+                    freeSwapCount = saved.freeSwapCount,
+                    freeUndoCount = saved.freeUndoCount,
+                    infinityHintsUntilMs = validInfinityUntil,
+                    infinityHintsRemainingSec = remainingSec,
+                    nextDailyRewardAtMs = nextDailyAt,
+                    dailyRewardCooldownSec = dailyCooldownSec,
+                    dailyRewardAvailableToday = dailyAvailable,
+                    dailyRewardDialog = DailyRewardDialogState(
+                        isOpen = dailyAvailable,
+                        alreadyClaimedToday = !dailyAvailable
+                    ),
                     soundEnabled = saved.soundEnabled,
                     vibrationEnabled = saved.vibrationEnabled,
                     tutorialStep = if (saved.tutorialCompleted || hasBlocks) {
@@ -94,6 +126,80 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                         TutorialStep.TAP_TO_SHOOT
                     }
                 )
+            }
+            startInfinityTickerIfNeeded()
+            startDailyCooldownTickerIfNeeded()
+        }
+    }
+
+    private fun startDailyCooldownTickerIfNeeded() {
+        dailyCooldownJob?.cancel()
+        val nextAt = _uiState.value.nextDailyRewardAtMs
+        if (nextAt <= System.currentTimeMillis()) {
+            if (_uiState.value.dailyRewardCooldownSec != 0 || !_uiState.value.dailyRewardAvailableToday) {
+                _uiState.update {
+                    it.copy(
+                        nextDailyRewardAtMs = 0L,
+                        dailyRewardCooldownSec = 0,
+                        dailyRewardAvailableToday = true,
+                        dailyRewardDialog = if (it.dailyRewardDialog.isOpen && it.dailyRewardDialog.alreadyClaimedToday) {
+                            it.dailyRewardDialog.copy(alreadyClaimedToday = false)
+                        } else {
+                            it.dailyRewardDialog
+                        }
+                    )
+                }
+            }
+            return
+        }
+        dailyCooldownJob = viewModelScope.launch {
+            while (true) {
+                val targetMs = _uiState.value.nextDailyRewardAtMs
+                val now = System.currentTimeMillis()
+                if (targetMs <= now) {
+                    _uiState.update {
+                        it.copy(
+                            nextDailyRewardAtMs = 0L,
+                            dailyRewardCooldownSec = 0,
+                            dailyRewardAvailableToday = true,
+                            dailyRewardDialog = if (it.dailyRewardDialog.isOpen && it.dailyRewardDialog.alreadyClaimedToday) {
+                                it.dailyRewardDialog.copy(alreadyClaimedToday = false)
+                            } else {
+                                it.dailyRewardDialog
+                            }
+                        )
+                    }
+                    repository.saveNextDailyRewardAt(0L)
+                    break
+                }
+                val secLeft = ((targetMs - now + 999L) / 1000L).toInt()
+                _uiState.update { it.copy(dailyRewardCooldownSec = secLeft) }
+                delay(1000L)
+            }
+        }
+    }
+
+    private fun startInfinityTickerIfNeeded() {
+        infinityTickerJob?.cancel()
+        val untilMs = _uiState.value.infinityHintsUntilMs
+        if (untilMs <= System.currentTimeMillis()) {
+            if (_uiState.value.infinityHintsRemainingSec != 0 || _uiState.value.infinityHintsUntilMs != 0L) {
+                _uiState.update { it.copy(infinityHintsUntilMs = 0L, infinityHintsRemainingSec = 0) }
+            }
+            return
+        }
+        infinityTickerJob = viewModelScope.launch {
+            while (true) {
+                val curUntil = _uiState.value.infinityHintsUntilMs
+                val now = System.currentTimeMillis()
+                if (curUntil <= now) {
+                    _uiState.update { it.copy(infinityHintsUntilMs = 0L, infinityHintsRemainingSec = 0) }
+                    persistCurrentState()
+                    break
+                }
+                val secLeft = ((curUntil - now + 999L) / 1000L).toInt()
+                _uiState.update { it.copy(infinityHintsRemainingSec = secLeft) }
+                delay(1000L)
             }
         }
     }
@@ -108,7 +214,9 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
 
     fun onLaneHover(col: Int?) {
         val state = _uiState.value
-        if (state.isPaused || state.isGameOver || state.adDialog != null || state.toolMode != ToolMode.NONE) {
+        if (state.isPaused || state.isGameOver || state.adDialog != null ||
+            state.dailyRewardDialog.isOpen || state.toolMode != ToolMode.NONE
+        ) {
             if (state.hoveredLane != null) {
                 _uiState.update { it.copy(hoveredLane = null) }
             }
@@ -120,7 +228,8 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
     fun shootIntoLane(col: Int) {
         val state = _uiState.value
         if (state.isPaused || state.isGameOver || state.isResolving ||
-            state.stageUnlockDialog != null || state.adDialog != null || state.collapsingForRestart
+            state.stageUnlockDialog != null || state.adDialog != null ||
+            state.dailyRewardDialog.isOpen || state.collapsingForRestart
         ) {
             return
         }
@@ -537,9 +646,14 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    private fun isInfinityActiveNow(state: GameUiState = _uiState.value): Boolean =
+        state.infinityHintsRemainingSec > 0 && state.infinityHintsUntilMs > System.currentTimeMillis()
+
     fun activateHammerTool() {
         val state = _uiState.value
-        if (state.isResolving || state.isPaused || state.isGameOver || state.adDialog != null) return
+        if (state.isResolving || state.isPaused || state.isGameOver ||
+            state.adDialog != null || state.dailyRewardDialog.isOpen
+        ) return
         if (state.toolMode == ToolMode.REMOVE) {
             cancelToolMode()
             return
@@ -550,7 +664,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             showToast(getApplication<Application>().getString(R.string.no_blocks_to_remove), playClickSound = false)
             return
         }
-        if (state.freeHammerCount > 0) {
+        if (isInfinityActiveNow(state) || state.freeHammerCount > 0) {
             soundEngine.playHintHammerReady()
             vibrateLight()
             _uiState.update {
@@ -579,7 +693,9 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
 
     fun activateSwapTool() {
         val state = _uiState.value
-        if (state.isResolving || state.isPaused || state.isGameOver || state.adDialog != null) return
+        if (state.isResolving || state.isPaused || state.isGameOver ||
+            state.adDialog != null || state.dailyRewardDialog.isOpen
+        ) return
         if (state.toolMode == ToolMode.SWAP) {
             cancelToolMode()
             return
@@ -590,7 +706,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             showToast(getApplication<Application>().getString(R.string.need_two_blocks), playClickSound = false)
             return
         }
-        if (state.freeSwapCount > 0) {
+        if (isInfinityActiveNow(state) || state.freeSwapCount > 0) {
             soundEngine.playHintSwapReady()
             vibrateLight()
             _uiState.update {
@@ -619,7 +735,9 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
 
     fun useUndoTool() {
         val state = _uiState.value
-        if (state.isResolving || state.isPaused || state.isGameOver || state.adDialog != null) return
+        if (state.isResolving || state.isPaused || state.isGameOver ||
+            state.adDialog != null || state.dailyRewardDialog.isOpen
+        ) return
         val snapshot = previousSnapshot
         if (snapshot == null || !state.canUndo) {
             soundEngine.playBlocked()
@@ -627,18 +745,26 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             showToast(getApplication<Application>().getString(R.string.nothing_to_undo), playClickSound = false)
             return
         }
+        if (isInfinityActiveNow(state)) {
+            executeUndo(snapshot, isFree = true, consumeFreeCharge = false)
+            return
+        }
         if (state.freeUndoCount > 0) {
-            executeUndo(snapshot, isFree = true)
+            executeUndo(snapshot, isFree = true, consumeFreeCharge = true)
             return
         }
         if (state.coins < COST_UNDO) {
             openToolAdPopup(AdRewardTarget.FREE_UNDO)
             return
         }
-        executeUndo(snapshot, isFree = false)
+        executeUndo(snapshot, isFree = false, consumeFreeCharge = false)
     }
 
-    private fun executeUndo(snapshot: GameSnapshot, isFree: Boolean) {
+    private fun executeUndo(
+        snapshot: GameSnapshot,
+        isFree: Boolean,
+        consumeFreeCharge: Boolean = isFree
+    ) {
         soundEngine.playUndo()
         vibrateLight()
         previousSnapshot = null
@@ -649,7 +775,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                 currentShootValue = snapshot.currentShootValue,
                 nextShootValue = snapshot.nextShootValue,
                 coins = if (isFree) it.coins else (it.coins - COST_UNDO).coerceAtLeast(0),
-                freeUndoCount = if (isFree) (it.freeUndoCount - 1).coerceAtLeast(0) else it.freeUndoCount,
+                freeUndoCount = if (consumeFreeCharge) (it.freeUndoCount - 1).coerceAtLeast(0) else it.freeUndoCount,
                 canUndo = false,
                 toolMode = ToolMode.NONE,
                 activeToolIsFree = false,
@@ -673,11 +799,13 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
     fun onBlockTappedInToolMode(pos: GridPos) {
         val state = _uiState.value
         val tappedCell = state.board[pos.row][pos.col] ?: return
+        val infinityNow = isInfinityActiveNow(state)
 
         when (state.toolMode) {
             ToolMode.REMOVE -> {
                 val updatedBoard = GameEngine.removeBlock(state.board, pos)
-                val usedFree = state.activeToolIsFree || state.freeHammerCount > 0
+                val usedFree = infinityNow || state.activeToolIsFree || state.freeHammerCount > 0
+                val consumeCharge = !infinityNow && (state.activeToolIsFree || state.freeHammerCount > 0)
                 soundEngine.playHammer()
                 vibrateStrong()
                 val splashId = nextEffectId++
@@ -685,7 +813,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                     it.copy(
                         board = updatedBoard,
                         coins = if (usedFree) it.coins else (it.coins - COST_HAMMER).coerceAtLeast(0),
-                        freeHammerCount = if (usedFree) (it.freeHammerCount - 1).coerceAtLeast(0) else it.freeHammerCount,
+                        freeHammerCount = if (consumeCharge) (it.freeHammerCount - 1).coerceAtLeast(0) else it.freeHammerCount,
                         toolMode = ToolMode.NONE,
                         activeToolIsFree = false,
                         isResolving = true,
@@ -723,14 +851,15 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                     val cellA = state.board[first.row][first.col]
                     val cellB = state.board[pos.row][pos.col]
                     val swapped = GameEngine.swapBlocks(state.board, first, pos)
-                    val usedFree = state.activeToolIsFree || state.freeSwapCount > 0
+                    val usedFree = infinityNow || state.activeToolIsFree || state.freeSwapCount > 0
+                    val consumeCharge = !infinityNow && (state.activeToolIsFree || state.freeSwapCount > 0)
                     soundEngine.playSwap()
                     vibrateMedium()
                     _uiState.update {
                         it.copy(
                             board = swapped,
                             coins = if (usedFree) it.coins else (it.coins - COST_SWAP).coerceAtLeast(0),
-                            freeSwapCount = if (usedFree) (it.freeSwapCount - 1).coerceAtLeast(0) else it.freeSwapCount,
+                            freeSwapCount = if (consumeCharge) (it.freeSwapCount - 1).coerceAtLeast(0) else it.freeSwapCount,
                             toolMode = ToolMode.NONE,
                             activeToolIsFree = false,
                             swapFirstSelection = null,
@@ -753,7 +882,9 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
 
     fun openCoinsAdPopup() {
         val state = _uiState.value
-        if (state.isResolving || state.isGameOver || state.stageUnlockDialog != null || state.adDialog != null) return
+        if (state.isResolving || state.isGameOver || state.stageUnlockDialog != null ||
+            state.adDialog != null || state.dailyRewardDialog.isOpen
+        ) return
         soundEngine.playAdPrompt()
         vibrateLight()
         _uiState.update {
@@ -932,9 +1063,153 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun togglePause() {
+    fun openDailyRewards() {
         val state = _uiState.value
         if (state.isGameOver || state.stageUnlockDialog != null || state.adDialog != null) return
+        soundEngine.playClick()
+        vibrateLight()
+        _uiState.update {
+            it.copy(
+                isPaused = false,
+                toolMode = ToolMode.NONE,
+                activeToolIsFree = false,
+                swapFirstSelection = null,
+                dailyRewardDialog = DailyRewardDialogState(
+                    isOpen = true,
+                    alreadyClaimedToday = !it.dailyRewardAvailableToday
+                )
+            )
+        }
+    }
+
+    fun closeDailyRewards() {
+        val dialog = _uiState.value.dailyRewardDialog
+        if (!dialog.isOpen || dialog.isSpinning) return
+        soundEngine.playCancel()
+        _uiState.update {
+            it.copy(dailyRewardDialog = DailyRewardDialogState(isOpen = false))
+        }
+    }
+
+    fun spinDailyRewardWheel() {
+        val state = _uiState.value
+        val dialog = state.dailyRewardDialog
+        if (!dialog.isOpen || dialog.isSpinning || dialog.alreadyClaimedToday || dialog.wonReward != null) return
+        val targetIdx = Random.nextInt(DAILY_REWARD_SLICES.size)
+        soundEngine.playClick()
+        vibrateLight()
+        _uiState.update {
+            it.copy(
+                dailyRewardDialog = dialog.copy(
+                    isSpinning = true,
+                    targetSliceIndex = targetIdx,
+                    wonReward = null
+                )
+            )
+        }
+    }
+
+    fun onDailyWheelTick() {
+        soundEngine.playWheelTick()
+    }
+
+    fun onDailyWheelFinished(sliceIndex: Int) {
+        val reward = DAILY_REWARD_SLICES.getOrNull(sliceIndex)?.type ?: return
+        soundEngine.playDailyRewardWin()
+        vibrateStrong()
+        _uiState.update {
+            it.copy(
+                dailyRewardDialog = it.dailyRewardDialog.copy(
+                    isSpinning = false,
+                    wonReward = reward
+                )
+            )
+        }
+    }
+
+    fun claimDailyReward() {
+        val state = _uiState.value
+        val reward = state.dailyRewardDialog.wonReward ?: return
+        val nowMs = System.currentTimeMillis()
+        val nextRewardAt = nowMs + DAILY_REWARD_COOLDOWN_MS
+        val cooldownSec = (DAILY_REWARD_COOLDOWN_MS / 1000L).toInt()
+        soundEngine.playCoin()
+        vibrateMedium()
+
+        var coinGain = 0
+        var addUndo = 0
+        var addSwap = 0
+        var addHammer = 0
+        var newInfinityUntil = state.infinityHintsUntilMs
+
+        when (reward) {
+            DailyRewardType.COINS_100 -> coinGain = 100
+            DailyRewardType.COINS_200 -> coinGain = 200
+            DailyRewardType.COINS_300 -> coinGain = 300
+            DailyRewardType.COINS_500 -> coinGain = 500
+            DailyRewardType.FREE_UNDO_2 -> addUndo = 2
+            DailyRewardType.FREE_SWAP_2 -> addSwap = 2
+            DailyRewardType.FREE_HAMMER_2 -> addHammer = 2
+            DailyRewardType.INFINITY_HINTS_15M -> {
+                val base = maxOf(nowMs, state.infinityHintsUntilMs)
+                newInfinityUntil = base + INFINITY_HINTS_DURATION_MS
+            }
+        }
+
+        val coinIds = if (coinGain > 0) List(6) { nextEffectId++ } else emptyList()
+        val flying = coinIds.mapIndexed { idx, id ->
+            FlyingCoin(
+                id = id,
+                startNormX = 0.34f + (idx % 3) * 0.13f,
+                startNormY = 0.44f + (idx / 3) * 0.06f
+            )
+        }
+        val remSec = if (newInfinityUntil > nowMs) {
+            ((newInfinityUntil - nowMs + 999L) / 1000L).toInt()
+        } else 0
+
+        _uiState.update {
+            it.copy(
+                dailyRewardAvailableToday = false,
+                nextDailyRewardAtMs = nextRewardAt,
+                dailyRewardCooldownSec = cooldownSec,
+                dailyRewardDialog = DailyRewardDialogState(isOpen = false),
+                freeHammerCount = it.freeHammerCount + addHammer,
+                freeSwapCount = it.freeSwapCount + addSwap,
+                freeUndoCount = it.freeUndoCount + addUndo,
+                infinityHintsUntilMs = newInfinityUntil,
+                infinityHintsRemainingSec = remSec,
+                flyingCoins = it.flyingCoins + flying
+            )
+        }
+
+        if (reward == DailyRewardType.INFINITY_HINTS_15M) {
+            startInfinityTickerIfNeeded()
+        }
+        startDailyCooldownTickerIfNeeded()
+
+        viewModelScope.launch {
+            repository.saveNextDailyRewardAt(nextRewardAt)
+            if (coinGain > 0) {
+                delay(if (isReducedMotion()) 150L else 520L)
+                soundEngine.playCoin()
+                _uiState.update { cur ->
+                    cur.copy(
+                        coins = cur.coins + coinGain,
+                        coinPulseTick = cur.coinPulseTick + 1,
+                        flyingCoins = cur.flyingCoins.filterNot { it.id in coinIds }
+                    )
+                }
+            }
+            persistCurrentState()
+        }
+    }
+
+    fun togglePause() {
+        val state = _uiState.value
+        if (state.isGameOver || state.stageUnlockDialog != null ||
+            state.adDialog != null || state.dailyRewardDialog.isOpen
+        ) return
         soundEngine.playClick()
         _uiState.update {
             it.copy(
@@ -1066,7 +1341,11 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                 currentShoot = state.currentShootValue,
                 nextShoot = state.nextShootValue,
                 board = state.board,
-                isGameOver = state.isGameOver
+                isGameOver = state.isGameOver,
+                freeHammerCount = state.freeHammerCount,
+                freeSwapCount = state.freeSwapCount,
+                freeUndoCount = state.freeUndoCount,
+                infinityHintsUntilMs = state.infinityHintsUntilMs
             )
         }
     }

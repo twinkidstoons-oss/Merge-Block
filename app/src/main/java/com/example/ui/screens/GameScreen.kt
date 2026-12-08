@@ -74,6 +74,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -92,6 +93,7 @@ import com.example.model.ToolMode
 import com.example.ui.GameViewModel
 import com.example.ui.components.Block3D
 import com.example.ui.components.CoinCounterPill
+import com.example.ui.components.DailyRewardHudButton
 import com.example.ui.components.HexCoinIcon
 import com.example.ui.components.MergeSplashBurst
 import com.example.ui.components.PowerUpToolButton
@@ -119,9 +121,17 @@ fun GameScreen(
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
 
-    BackHandler(enabled = state.adDialog != null || state.toolMode != ToolMode.NONE || state.isPaused) {
+    BackHandler(
+        enabled = state.dailyRewardDialog.isOpen ||
+            state.adDialog != null ||
+            state.toolMode != ToolMode.NONE ||
+            state.isPaused
+    ) {
+        val daily = state.dailyRewardDialog
         val ad = state.adDialog
-        if (ad != null) {
+        if (daily.isOpen) {
+            if (!daily.isSpinning) viewModel.closeDailyRewards()
+        } else if (ad != null) {
             if (!ad.isWatching) viewModel.cancelAdDialog()
         } else if (state.toolMode != ToolMode.NONE) {
             viewModel.cancelToolMode()
@@ -177,6 +187,7 @@ fun GameScreen(
             TopHudSection(
                 state = state,
                 onPauseClick = viewModel::togglePause,
+                onDailyRewardsClick = viewModel::openDailyRewards,
                 onSoundToggle = viewModel::toggleSound,
                 onAddCoinsClick = viewModel::openCoinsAdPopup,
                 onHammerClick = viewModel::activateHammerTool,
@@ -276,6 +287,19 @@ fun GameScreen(
                 onCancel = viewModel::cancelAdDialog
             )
         }
+
+        if (state.dailyRewardDialog.isOpen) {
+            DailyRewardModal(
+                dialog = state.dailyRewardDialog,
+                infinityRemainingSec = state.infinityHintsRemainingSec,
+                dailyCooldownSec = state.dailyRewardCooldownSec,
+                onSpin = viewModel::spinDailyRewardWheel,
+                onWheelTick = viewModel::onDailyWheelTick,
+                onSpinFinished = viewModel::onDailyWheelFinished,
+                onClaim = viewModel::claimDailyReward,
+                onDismiss = viewModel::closeDailyRewards
+            )
+        }
     }
 }
 
@@ -283,6 +307,7 @@ fun GameScreen(
 private fun TopHudSection(
     state: GameUiState,
     onPauseClick: () -> Unit,
+    onDailyRewardsClick: () -> Unit,
     onSoundToggle: () -> Unit,
     onAddCoinsClick: () -> Unit,
     onHammerClick: () -> Unit,
@@ -301,22 +326,33 @@ private fun TopHudSection(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
-            // Pause button
-            IconButton(
-                onClick = onPauseClick,
-                modifier = Modifier
-                    .minimumInteractiveComponentSize()
-                    .testTag("pause_button")
-                    .size(46.dp)
-                    .clip(RoundedCornerShape(14.dp))
-                    .background(SurfaceHudPill)
-                    .border(1.dp, SurfaceLaneBorder, RoundedCornerShape(14.dp))
+            // Pause + Daily Rewards buttons
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                Icon(
-                    imageVector = Icons.Rounded.Pause,
-                    contentDescription = stringResource(R.string.cd_pause),
-                    tint = TextPrimary,
-                    modifier = Modifier.size(24.dp)
+                IconButton(
+                    onClick = onPauseClick,
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .testTag("pause_button")
+                        .size(44.dp)
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(SurfaceHudPill)
+                        .border(1.dp, SurfaceLaneBorder, RoundedCornerShape(14.dp))
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Pause,
+                        contentDescription = stringResource(R.string.cd_pause),
+                        tint = TextPrimary,
+                        modifier = Modifier.size(22.dp)
+                    )
+                }
+
+                DailyRewardHudButton(
+                    availableToday = state.dailyRewardAvailableToday,
+                    cooldownSec = state.dailyRewardCooldownSec,
+                    onClick = onDailyRewardsClick
                 )
             }
 
@@ -326,8 +362,9 @@ private fun TopHudSection(
                     text = animatedScore.toString(),
                     fontFamily = DisplayFontFamily,
                     fontWeight = FontWeight.Bold,
-                    fontSize = 36.sp,
+                    fontSize = 34.sp,
                     color = TextPrimary,
+                    style = TextStyle(fontFeatureSettings = "tnum"),
                     modifier = Modifier.testTag("score_value")
                 )
                 Row(
@@ -345,7 +382,8 @@ private fun TopHudSection(
                         fontFamily = DisplayFontFamily,
                         fontWeight = FontWeight.SemiBold,
                         fontSize = 14.sp,
-                        color = TextSecondary
+                        color = TextSecondary,
+                        style = TextStyle(fontFeatureSettings = "tnum")
                     )
                 }
             }
@@ -400,7 +438,32 @@ private fun TopHudSection(
             }
         }
 
-        Spacer(Modifier.height(10.dp))
+        if (state.infinityHintsRemainingSec > 0) {
+            Spacer(Modifier.height(6.dp))
+            val mins = state.infinityHintsRemainingSec / 60
+            val secs = state.infinityHintsRemainingSec % 60
+            Box(
+                modifier = Modifier
+                    .align(Alignment.CenterHorizontally)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(AccentCyan.copy(alpha = 0.16f))
+                    .border(1.dp, AccentCyan.copy(alpha = 0.7f), RoundedCornerShape(12.dp))
+                    .padding(horizontal = 12.dp, vertical = 4.dp)
+                    .testTag("infinity_hints_timer_badge")
+            ) {
+                Text(
+                    text = stringResource(R.string.infinity_active_badge, mins, secs),
+                    fontFamily = DisplayFontFamily,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 12.sp,
+                    color = AccentCyan,
+                    style = TextStyle(fontFeatureSettings = "tnum")
+                )
+            }
+            Spacer(Modifier.height(6.dp))
+        } else {
+            Spacer(Modifier.height(10.dp))
+        }
 
         // Second HUD Row: Coins + Next block preview + 3 Power-Up Tools
         Row(
@@ -448,14 +511,16 @@ private fun TopHudSection(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(4.dp)
             ) {
+                val isInfinity = state.infinityHintsRemainingSec > 0
                 val hammerBlocksOk = GameEngine.countBlocks(state.board) > 0
                 val swapBlocksOk = GameEngine.countBlocks(state.board) >= 2
                 PowerUpToolButton(
                     kind = ToolIconKind.HAMMER,
                     cost = COST_HAMMER,
-                    affordable = (state.coins >= COST_HAMMER || state.freeHammerCount > 0) && hammerBlocksOk,
-                    showAdBadge = state.coins < COST_HAMMER && state.freeHammerCount == 0,
+                    affordable = (isInfinity || state.coins >= COST_HAMMER || state.freeHammerCount > 0) && hammerBlocksOk,
+                    showAdBadge = !isInfinity && state.coins < COST_HAMMER && state.freeHammerCount == 0,
                     freeCount = state.freeHammerCount,
+                    isInfinityActive = isInfinity,
                     isActive = state.toolMode == ToolMode.REMOVE,
                     contentDesc = stringResource(R.string.cd_hammer_tool),
                     onClick = onHammerClick,
@@ -464,9 +529,10 @@ private fun TopHudSection(
                 PowerUpToolButton(
                     kind = ToolIconKind.SWAP,
                     cost = COST_SWAP,
-                    affordable = (state.coins >= COST_SWAP || state.freeSwapCount > 0) && swapBlocksOk,
-                    showAdBadge = state.coins < COST_SWAP && state.freeSwapCount == 0,
+                    affordable = (isInfinity || state.coins >= COST_SWAP || state.freeSwapCount > 0) && swapBlocksOk,
+                    showAdBadge = !isInfinity && state.coins < COST_SWAP && state.freeSwapCount == 0,
                     freeCount = state.freeSwapCount,
+                    isInfinityActive = isInfinity,
                     isActive = state.toolMode == ToolMode.SWAP,
                     contentDesc = stringResource(R.string.cd_swap_tool),
                     onClick = onSwapClick,
@@ -475,9 +541,10 @@ private fun TopHudSection(
                 PowerUpToolButton(
                     kind = ToolIconKind.UNDO,
                     cost = COST_UNDO,
-                    affordable = (state.coins >= COST_UNDO || state.freeUndoCount > 0) && state.canUndo,
-                    showAdBadge = state.coins < COST_UNDO && state.freeUndoCount == 0,
+                    affordable = (isInfinity || state.coins >= COST_UNDO || state.freeUndoCount > 0) && state.canUndo,
+                    showAdBadge = !isInfinity && state.coins < COST_UNDO && state.freeUndoCount == 0,
                     freeCount = state.freeUndoCount,
+                    isInfinityActive = isInfinity,
                     isActive = false,
                     contentDesc = stringResource(R.string.cd_undo_tool),
                     onClick = onUndoClick,

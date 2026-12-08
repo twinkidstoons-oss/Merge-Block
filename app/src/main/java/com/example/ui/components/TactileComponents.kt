@@ -3,9 +3,13 @@ package com.example.ui.components
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
@@ -30,8 +34,10 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.CardGiftcard
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
@@ -254,7 +260,8 @@ fun CoinCounterPill(
             fontFamily = DisplayFontFamily,
             fontWeight = FontWeight.Bold,
             fontSize = 15.sp,
-            color = TextPrimary
+            color = TextPrimary,
+            style = androidx.compose.ui.text.TextStyle(fontFeatureSettings = "tnum")
         )
         if (onAddCoinsClick != null) {
             Box(
@@ -284,12 +291,112 @@ fun CoinCounterPill(
 enum class ToolIconKind { HAMMER, SWAP, UNDO }
 
 @Composable
+fun DailyRewardHudButton(
+    availableToday: Boolean,
+    cooldownSec: Int,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val infinite = rememberInfiniteTransition(label = "daily_reward_pulse")
+    val pulseScale by infinite.animateFloat(
+        initialValue = 1f,
+        targetValue = if (availableToday) 1.07f else 1f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(760, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "daily_reward_scale"
+    )
+    val dotScale by infinite.animateFloat(
+        initialValue = 0.85f,
+        targetValue = 1.25f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(620, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "daily_dot_scale"
+    )
+
+    Box(
+        modifier = modifier.size(width = 50.dp, height = 46.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        IconButton(
+            onClick = onClick,
+            modifier = Modifier
+                .minimumInteractiveComponentSize()
+                .testTag("daily_rewards_button")
+                .size(44.dp)
+                .graphicsLayer {
+                    scaleX = pulseScale
+                    scaleY = pulseScale
+                }
+                .clip(RoundedCornerShape(14.dp))
+                .background(
+                    if (availableToday) AccentGold.copy(alpha = 0.16f) else SurfaceHudPill
+                )
+                .border(
+                    width = if (availableToday) 1.5.dp else 1.dp,
+                    color = if (availableToday) AccentGold.copy(alpha = 0.82f) else SurfaceLaneBorder,
+                    shape = RoundedCornerShape(14.dp)
+                )
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.CardGiftcard,
+                contentDescription = stringResource(R.string.cd_daily_rewards),
+                tint = if (availableToday) AccentGold else TextMuted,
+                modifier = Modifier.size(22.dp)
+            )
+        }
+        if (availableToday) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .offset(x = (-1).dp, y = 1.dp)
+                    .size(10.dp)
+                    .graphicsLayer {
+                        scaleX = dotScale
+                        scaleY = dotScale
+                    }
+                    .clip(CircleShape)
+                    .background(AccentGold)
+                    .border(1.2.dp, Color.White, CircleShape)
+            )
+        } else if (cooldownSec > 0) {
+            val hrs = cooldownSec / 3600
+            val mins = (cooldownSec % 3600) / 60
+            val secs = cooldownSec % 60
+            Box(
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .offset(y = 5.dp)
+                    .clip(RoundedCornerShape(6.dp))
+                    .background(SurfaceHudPill.copy(alpha = 0.98f))
+                    .border(0.8.dp, AccentGold.copy(alpha = 0.55f), RoundedCornerShape(6.dp))
+                    .padding(horizontal = 4.dp, vertical = 1.dp)
+                    .testTag("daily_reward_hud_timer")
+            ) {
+                Text(
+                    text = stringResource(R.string.daily_reward_countdown_hms, hrs, mins, secs),
+                    fontFamily = DisplayFontFamily,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 8.sp,
+                    color = AccentGold,
+                    style = androidx.compose.ui.text.TextStyle(fontFeatureSettings = "tnum")
+                )
+            }
+        }
+    }
+}
+
+@Composable
 fun PowerUpToolButton(
     kind: ToolIconKind,
     cost: Int,
     affordable: Boolean,
     showAdBadge: Boolean,
     freeCount: Int,
+    isInfinityActive: Boolean = false,
     isActive: Boolean,
     contentDesc: String,
     onClick: () -> Unit,
@@ -312,7 +419,7 @@ fun PowerUpToolButton(
             .graphicsLayer {
                 scaleX = scale
                 scaleY = scale
-                alpha = if (affordable || showAdBadge || freeCount > 0 || isActive) 1f else 0.52f
+                alpha = if (isInfinityActive || affordable || showAdBadge || freeCount > 0 || isActive) 1f else 0.52f
             }
             .clip(RoundedCornerShape(12.dp))
             .clickable(
@@ -334,15 +441,17 @@ fun PowerUpToolButton(
                     .clip(RoundedCornerShape(11.dp))
                     .background(
                         when {
-                            isActive -> AccentCyan.copy(alpha = 0.22f)
+                            isActive -> AccentCyan.copy(alpha = 0.24f)
+                            isInfinityActive -> AccentCyan.copy(alpha = 0.16f)
                             freeCount > 0 -> AccentTealOn.copy(alpha = 0.20f)
                             else -> SurfaceHudPill
                         }
                     )
                     .border(
-                        width = if (isActive || freeCount > 0) 1.8.dp else 1.dp,
+                        width = if (isActive || isInfinityActive || freeCount > 0) 1.8.dp else 1.dp,
                         color = when {
                             isActive -> AccentCyan
+                            isInfinityActive -> AccentCyan.copy(alpha = 0.85f)
                             freeCount > 0 -> AccentTealOn
                             else -> SurfaceLaneBorder
                         },
@@ -357,7 +466,29 @@ fun PowerUpToolButton(
                 }
             }
 
-            if (showAdBadge && !isActive && freeCount == 0) {
+            if (isInfinityActive && !isActive) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .offset(x = 2.dp, y = (-2).dp)
+                        .clip(RoundedCornerShape(6.dp))
+                        .background(
+                            Brush.verticalGradient(
+                                colors = listOf(Color(0xFF38E2FF), Color(0xFF0284C7))
+                            )
+                        )
+                        .border(1.dp, Color.White.copy(alpha = 0.8f), RoundedCornerShape(6.dp))
+                        .padding(horizontal = 4.dp, vertical = 0.dp)
+                ) {
+                    Text(
+                        text = stringResource(R.string.infinity_symbol),
+                        fontFamily = DisplayFontFamily,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 10.sp,
+                        color = Color.White
+                    )
+                }
+            } else if (showAdBadge && !isActive && freeCount == 0) {
                 Row(
                     modifier = Modifier
                         .align(Alignment.TopEnd)
@@ -413,6 +544,15 @@ fun PowerUpToolButton(
             horizontalArrangement = Arrangement.spacedBy(3.dp)
         ) {
             when {
+                isInfinityActive -> {
+                    Text(
+                        text = "${stringResource(R.string.infinity_symbol)} ${stringResource(R.string.free_badge)}",
+                        fontFamily = DisplayFontFamily,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 10.sp,
+                        color = AccentCyan
+                    )
+                }
                 freeCount > 0 -> {
                     Text(
                         text = stringResource(R.string.free_badge),

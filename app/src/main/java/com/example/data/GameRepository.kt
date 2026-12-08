@@ -29,7 +29,12 @@ data class PersistedGameData(
     val savedScore: Long = 0L,
     val savedCurrentShoot: Long = 2L,
     val savedNextShoot: Long = 4L,
-    val savedBoard: List<List<BlockCell?>>? = null
+    val savedBoard: List<List<BlockCell?>>? = null,
+    val nextDailyRewardAtMs: Long = 0L,
+    val infinityHintsUntilMs: Long = 0L,
+    val freeHammerCount: Int = 0,
+    val freeSwapCount: Int = 0,
+    val freeUndoCount: Int = 0
 )
 
 class GameRepository(private val context: Context) {
@@ -45,6 +50,11 @@ class GameRepository(private val context: Context) {
         val SAVED_CURRENT_SHOOT = longPreferencesKey("saved_current_shoot")
         val SAVED_NEXT_SHOOT = longPreferencesKey("saved_next_shoot")
         val SAVED_BOARD = stringPreferencesKey("saved_board")
+        val NEXT_DAILY_REWARD_AT_MS = longPreferencesKey("next_daily_reward_at_ms")
+        val INFINITY_HINTS_UNTIL_MS = longPreferencesKey("infinity_hints_until_ms")
+        val FREE_HAMMER_COUNT = intPreferencesKey("free_hammer_count")
+        val FREE_SWAP_COUNT = intPreferencesKey("free_swap_count")
+        val FREE_UNDO_COUNT = intPreferencesKey("free_undo_count")
     }
 
     suspend fun loadGameData(): PersistedGameData {
@@ -61,7 +71,12 @@ class GameRepository(private val context: Context) {
             savedScore = prefs[Keys.SAVED_SCORE] ?: 0L,
             savedCurrentShoot = prefs[Keys.SAVED_CURRENT_SHOOT] ?: 2L,
             savedNextShoot = prefs[Keys.SAVED_NEXT_SHOOT] ?: 4L,
-            savedBoard = parsedBoard
+            savedBoard = parsedBoard,
+            nextDailyRewardAtMs = prefs[Keys.NEXT_DAILY_REWARD_AT_MS] ?: 0L,
+            infinityHintsUntilMs = prefs[Keys.INFINITY_HINTS_UNTIL_MS] ?: 0L,
+            freeHammerCount = prefs[Keys.FREE_HAMMER_COUNT] ?: 0,
+            freeSwapCount = prefs[Keys.FREE_SWAP_COUNT] ?: 0,
+            freeUndoCount = prefs[Keys.FREE_UNDO_COUNT] ?: 0
         )
     }
 
@@ -76,7 +91,11 @@ class GameRepository(private val context: Context) {
         currentShoot: Long,
         nextShoot: Long,
         board: List<List<BlockCell?>>,
-        isGameOver: Boolean
+        isGameOver: Boolean,
+        freeHammerCount: Int,
+        freeSwapCount: Int,
+        freeUndoCount: Int,
+        infinityHintsUntilMs: Long
     ) {
         context.gameDataStore.edit { prefs ->
             prefs[Keys.BEST_SCORE] = bestScore
@@ -85,6 +104,10 @@ class GameRepository(private val context: Context) {
             prefs[Keys.SOUND_ENABLED] = soundEnabled
             prefs[Keys.VIBRATION_ENABLED] = vibrationEnabled
             prefs[Keys.TUTORIAL_DONE] = (tutorialStep == TutorialStep.COMPLETED)
+            prefs[Keys.FREE_HAMMER_COUNT] = freeHammerCount
+            prefs[Keys.FREE_SWAP_COUNT] = freeSwapCount
+            prefs[Keys.FREE_UNDO_COUNT] = freeUndoCount
+            prefs[Keys.INFINITY_HINTS_UNTIL_MS] = infinityHintsUntilMs
             if (isGameOver) {
                 prefs.remove(Keys.SAVED_BOARD)
                 prefs[Keys.SAVED_SCORE] = 0L
@@ -94,6 +117,12 @@ class GameRepository(private val context: Context) {
                 prefs[Keys.SAVED_NEXT_SHOOT] = nextShoot
                 prefs[Keys.SAVED_BOARD] = encodeBoard(board)
             }
+        }
+    }
+
+    suspend fun saveNextDailyRewardAt(nextAtMs: Long) {
+        context.gameDataStore.edit { prefs ->
+            prefs[Keys.NEXT_DAILY_REWARD_AT_MS] = nextAtMs
         }
     }
 

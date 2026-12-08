@@ -2,6 +2,7 @@ package com.example.ui.screens
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
@@ -14,6 +15,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -54,10 +56,17 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shadow
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextStyle
@@ -68,6 +77,9 @@ import androidx.compose.ui.unit.sp
 import com.example.R
 import com.example.model.AdDialogState
 import com.example.model.AdRewardTarget
+import com.example.model.DAILY_REWARD_SLICES
+import com.example.model.DailyRewardDialogState
+import com.example.model.DailyRewardType
 import com.example.model.GridPos
 import com.example.model.NewHighScoreBanner
 import com.example.model.PraiseBanner
@@ -98,6 +110,10 @@ import com.example.ui.theme.SurfaceModalBorder
 import com.example.ui.theme.TextMuted
 import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
+import kotlin.math.PI
+import kotlin.math.cos
+import kotlin.math.floor
+import kotlin.math.sin
 
 @Composable
 fun TutorialHintOverlay(
@@ -1031,6 +1047,544 @@ fun AdRewardModal(
                     )
                 }
             }
+        }
+    }
+}
+
+@Composable
+fun DailyRewardModal(
+    dialog: DailyRewardDialogState,
+    infinityRemainingSec: Int,
+    dailyCooldownSec: Int,
+    onSpin: () -> Unit,
+    onWheelTick: () -> Unit,
+    onSpinFinished: (Int) -> Unit,
+    onClaim: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    val popScale = remember { Animatable(0.86f) }
+    LaunchedEffect(Unit) {
+        popScale.animateTo(1f, spring(dampingRatio = 0.6f, stiffness = Spring.StiffnessMedium))
+    }
+
+    val wheelRotation = remember { Animatable(0f) }
+    val sliceCount = DAILY_REWARD_SLICES.size
+    val sweep = 360f / sliceCount
+
+    LaunchedEffect(dialog.isSpinning, dialog.targetSliceIndex) {
+        val targetIdx = dialog.targetSliceIndex
+        if (dialog.isSpinning && targetIdx != null) {
+            val targetCenterZero = targetIdx * sweep + sweep / 2f
+            val desiredMod = (270f - targetCenterZero).mod(360f)
+            val currentMod = wheelRotation.value.mod(360f)
+            val deltaMod = (desiredMod - currentMod).mod(360f)
+            val finalAngle = wheelRotation.value + 360f * 5f + deltaMod
+            var lastSpokeStep = floor((wheelRotation.value + 90f) / sweep).toInt()
+
+            wheelRotation.animateTo(
+                targetValue = finalAngle,
+                animationSpec = tween(
+                    durationMillis = 4200,
+                    easing = CubicBezierEasing(0.10f, 0.90f, 0.16f, 1.0f)
+                )
+            ) {
+                val curStep = floor((value + 90f) / sweep).toInt()
+                if (curStep != lastSpokeStep) {
+                    lastSpokeStep = curStep
+                    onWheelTick()
+                }
+            }
+            onSpinFinished(targetIdx)
+        }
+    }
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color.Black.copy(alpha = 0.80f))
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = { if (!dialog.isSpinning) onDismiss() }
+            ),
+        contentAlignment = Alignment.Center
+    ) {
+        Box(
+            modifier = Modifier
+                .padding(horizontal = 22.dp)
+                .widthIn(max = 370.dp)
+                .fillMaxWidth()
+                .graphicsLayer {
+                    scaleX = popScale.value
+                    scaleY = popScale.value
+                }
+                .clip(RoundedCornerShape(26.dp))
+                .background(SurfaceModal)
+                .border(1.5.dp, AccentGold.copy(alpha = 0.45f), RoundedCornerShape(26.dp))
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                    onClick = {}
+                )
+        ) {
+            if (dialog.wonReward != null) {
+                SunburstRays(
+                    modifier = Modifier
+                        .size(260.dp)
+                        .align(Alignment.Center)
+                        .offset(y = (-14).dp),
+                    color = AccentGold
+                )
+            }
+
+            if (!dialog.isSpinning) {
+                IconButton(
+                    onClick = onDismiss,
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(10.dp)
+                        .minimumInteractiveComponentSize()
+                        .testTag("daily_reward_close_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Close,
+                        contentDescription = stringResource(R.string.cd_close),
+                        tint = TextSecondary
+                    )
+                }
+            }
+
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp, vertical = 22.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                Text(
+                    text = stringResource(R.string.daily_rewards_title),
+                    fontFamily = DisplayFontFamily,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 24.sp,
+                    color = AccentGold,
+                    textAlign = TextAlign.Center
+                )
+                Spacer(Modifier.height(4.dp))
+
+                when {
+                    dialog.alreadyClaimedToday -> {
+                        Text(
+                            text = stringResource(R.string.daily_rewards_claimed_title),
+                            fontFamily = DisplayFontFamily,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 19.sp,
+                            color = TextPrimary,
+                            textAlign = TextAlign.Center
+                        )
+                        Spacer(Modifier.height(6.dp))
+                        Text(
+                            text = stringResource(R.string.daily_rewards_claimed_sub),
+                            fontFamily = BodyFontFamily,
+                            fontSize = 12.sp,
+                            color = TextSecondary,
+                            textAlign = TextAlign.Center
+                        )
+                        if (dailyCooldownSec > 0) {
+                            Spacer(Modifier.height(12.dp))
+                            val hrs = dailyCooldownSec / 3600
+                            val mins = (dailyCooldownSec % 3600) / 60
+                            val secs = dailyCooldownSec % 60
+                            Column(
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(16.dp))
+                                    .background(SurfaceHudPill)
+                                    .border(1.4.dp, AccentGold.copy(alpha = 0.65f), RoundedCornerShape(16.dp))
+                                    .padding(horizontal = 22.dp, vertical = 10.dp)
+                                    .testTag("daily_reward_modal_countdown")
+                            ) {
+                                Text(
+                                    text = stringResource(R.string.daily_reward_next_spin_in),
+                                    fontFamily = BodyFontFamily,
+                                    fontWeight = FontWeight.SemiBold,
+                                    fontSize = 11.sp,
+                                    color = TextSecondary
+                                )
+                                Spacer(Modifier.height(2.dp))
+                                Text(
+                                    text = stringResource(R.string.daily_reward_countdown_hms, hrs, mins, secs),
+                                    fontFamily = DisplayFontFamily,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 26.sp,
+                                    letterSpacing = 1.5.sp,
+                                    color = AccentGold,
+                                    style = TextStyle(fontFeatureSettings = "tnum")
+                                )
+                            }
+                        }
+                        Spacer(Modifier.height(14.dp))
+                        SpinWheel3D(
+                            rotationDeg = wheelRotation.value,
+                            isDimmed = true,
+                            modifier = Modifier.size(196.dp)
+                        )
+                        if (infinityRemainingSec > 0) {
+                            Spacer(Modifier.height(12.dp))
+                            val mins = infinityRemainingSec / 60
+                            val secs = infinityRemainingSec % 60
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(AccentCyan.copy(alpha = 0.16f))
+                                    .border(1.dp, AccentCyan.copy(alpha = 0.7f), RoundedCornerShape(12.dp))
+                                    .padding(horizontal = 12.dp, vertical = 6.dp)
+                            ) {
+                                Text(
+                                    text = stringResource(R.string.infinity_active_badge, mins, secs),
+                                    fontFamily = DisplayFontFamily,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 13.sp,
+                                    color = AccentCyan,
+                                    style = TextStyle(fontFeatureSettings = "tnum")
+                                )
+                            }
+                        }
+                        Spacer(Modifier.height(16.dp))
+                        TactileButton3D(
+                            label = stringResource(R.string.action_continue),
+                            topColor = Color(0xFF38E2FF),
+                            bottomColor = Color(0xFF0EA5E9),
+                            lipColor = AccentCyanDark,
+                            onClick = onDismiss,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("daily_reward_done_button")
+                        )
+                    }
+                    dialog.wonReward != null -> {
+                        val won = dialog.wonReward
+                        Text(
+                            text = stringResource(R.string.daily_reward_won_label),
+                            fontFamily = DisplayFontFamily,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 20.sp,
+                            color = TextPrimary
+                        )
+                        Spacer(Modifier.height(18.dp))
+
+                        Box(
+                            modifier = Modifier
+                                .size(110.dp)
+                                .clip(CircleShape)
+                                .background(
+                                    Brush.radialGradient(
+                                        colors = listOf(Color(0xFF343B6D), SurfaceHudPill)
+                                    )
+                                )
+                                .border(2.dp, AccentGold, CircleShape),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            when (won) {
+                                DailyRewardType.COINS_100,
+                                DailyRewardType.COINS_200,
+                                DailyRewardType.COINS_300,
+                                DailyRewardType.COINS_500 -> HexCoinIcon(size = 58.dp)
+                                DailyRewardType.FREE_HAMMER_2 -> HammerArtwork(Modifier.size(58.dp))
+                                DailyRewardType.FREE_SWAP_2 -> SwapArtwork(Modifier.size(58.dp))
+                                DailyRewardType.FREE_UNDO_2 -> UndoArtwork(Modifier.size(58.dp))
+                                DailyRewardType.INFINITY_HINTS_15M -> Text(
+                                    text = stringResource(R.string.infinity_symbol),
+                                    fontFamily = DisplayFontFamily,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 54.sp,
+                                    color = AccentCyan
+                                )
+                            }
+                        }
+
+                        Spacer(Modifier.height(16.dp))
+
+                        val rewardNameRes = when (won) {
+                            DailyRewardType.COINS_100 -> R.string.reward_100_coins
+                            DailyRewardType.COINS_200 -> R.string.reward_200_coins
+                            DailyRewardType.COINS_300 -> R.string.reward_300_coins
+                            DailyRewardType.COINS_500 -> R.string.reward_500_coins
+                            DailyRewardType.INFINITY_HINTS_15M -> R.string.reward_15m_infinity
+                            DailyRewardType.FREE_SWAP_2 -> R.string.reward_2_swap
+                            DailyRewardType.FREE_UNDO_2 -> R.string.reward_2_undo
+                            DailyRewardType.FREE_HAMMER_2 -> R.string.reward_2_remove
+                        }
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(SurfaceHudPill)
+                                .border(1.2.dp, AccentGold.copy(alpha = 0.65f), RoundedCornerShape(14.dp))
+                                .padding(horizontal = 18.dp, vertical = 8.dp)
+                        ) {
+                            Text(
+                                text = stringResource(rewardNameRes),
+                                fontFamily = DisplayFontFamily,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 21.sp,
+                                color = AccentGold
+                            )
+                        }
+
+                        Spacer(Modifier.height(22.dp))
+
+                        TactileButton3D(
+                            label = stringResource(R.string.action_claim_reward),
+                            topColor = Color(0xFF34D399),
+                            bottomColor = AccentTealOn,
+                            lipColor = Color(0xFF047857),
+                            onClick = onClaim,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("claim_daily_reward_button")
+                        )
+                    }
+                    else -> {
+                        Text(
+                            text = stringResource(R.string.daily_rewards_subtitle),
+                            fontFamily = BodyFontFamily,
+                            fontSize = 13.sp,
+                            color = TextSecondary,
+                            textAlign = TextAlign.Center
+                        )
+                        Spacer(Modifier.height(14.dp))
+
+                        SpinWheel3D(
+                            rotationDeg = wheelRotation.value,
+                            isDimmed = false,
+                            modifier = Modifier.size(258.dp)
+                        )
+
+                        Spacer(Modifier.height(18.dp))
+
+                        TactileButton3D(
+                            label = if (dialog.isSpinning) {
+                                stringResource(R.string.action_spinning)
+                            } else {
+                                stringResource(R.string.action_spin_now)
+                            },
+                            topColor = Color(0xFFFDE047),
+                            bottomColor = AccentGoldDeep,
+                            lipColor = Color(0xFF92400E),
+                            enabled = !dialog.isSpinning,
+                            onClick = onSpin,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("spin_wheel_button")
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SpinWheel3D(
+    rotationDeg: Float,
+    isDimmed: Boolean,
+    modifier: Modifier = Modifier
+) {
+    val slicePalettes = remember {
+        listOf(
+            Color(0xFF38BDF8) to Color(0xFF0284C7), // 100 Coins
+            Color(0xFF818CF8) to Color(0xFF4338CA), // 2 Free Undo
+            Color(0xFF22D3EE) to Color(0xFF0E7490), // 15m ∞ Hints
+            Color(0xFF34D399) to Color(0xFF047857), // 200 Coins
+            Color(0xFFC084FC) to Color(0xFF7E22CE), // 2 Free Swap
+            Color(0xFFFB7185) to Color(0xFFBE123C), // 300 Coins
+            Color(0xFFFB923C) to Color(0xFFC2410C), // 2 Free Remove
+            Color(0xFFFDE047) to Color(0xFFD97706)  // 500 Coins
+        )
+    }
+
+    val titlePaint = remember {
+        android.graphics.Paint().apply {
+            isAntiAlias = true
+            textAlign = android.graphics.Paint.Align.CENTER
+            typeface = android.graphics.Typeface.create(
+                android.graphics.Typeface.SANS_SERIF,
+                android.graphics.Typeface.BOLD
+            )
+            setShadowLayer(4f, 0f, 2f, android.graphics.Color.argb(170, 0, 0, 0))
+        }
+    }
+    val subPaint = remember {
+        android.graphics.Paint().apply {
+            isAntiAlias = true
+            textAlign = android.graphics.Paint.Align.CENTER
+            typeface = android.graphics.Typeface.create(
+                android.graphics.Typeface.SANS_SERIF,
+                android.graphics.Typeface.BOLD
+            )
+            setShadowLayer(3f, 0f, 1.5f, android.graphics.Color.argb(155, 0, 0, 0))
+        }
+    }
+
+    val sliceCount = DAILY_REWARD_SLICES.size
+    val sweep = 360f / sliceCount
+    val pegPhase = ((rotationDeg + 90f).mod(sweep)) / sweep
+    val pointerFlick = if (pegPhase < 0.22f) (1f - pegPhase / 0.22f) * -14f else 0f
+
+    Canvas(
+        modifier = modifier.graphicsLayer { alpha = if (isDimmed) 0.62f else 1f }
+    ) {
+        val cx = size.width / 2f
+        val cy = size.height / 2f + 6.dp.toPx()
+        val outerR = size.minDimension * 0.455f
+        val rimWidth = outerR * 0.11f
+        val wheelR = outerR - rimWidth
+
+        // Subtle 3D drop pedestal shadow
+        drawCircle(
+            color = Color.Black.copy(alpha = 0.45f),
+            radius = outerR + 3.dp.toPx(),
+            center = Offset(cx, cy + 5.dp.toPx())
+        )
+
+        // Outer metallic gold rim
+        drawCircle(
+            brush = Brush.linearGradient(
+                colors = listOf(Color(0xFFFFF3B0), AccentGold, AccentGoldDeep, Color(0xFF92400E)),
+                start = Offset(cx - outerR, cy - outerR),
+                end = Offset(cx + outerR, cy + outerR)
+            ),
+            radius = outerR,
+            center = Offset(cx, cy)
+        )
+
+        // Rotating slices + peg studs
+        rotate(degrees = rotationDeg, pivot = Offset(cx, cy)) {
+            DAILY_REWARD_SLICES.forEachIndexed { idx, slice ->
+                val startAngle = idx * sweep
+                val midAngle = startAngle + sweep / 2f
+                val (topC, botC) = slicePalettes[idx % slicePalettes.size]
+
+                drawArc(
+                    brush = Brush.radialGradient(
+                        colors = listOf(topC, botC),
+                        center = Offset(cx, cy),
+                        radius = wheelR
+                    ),
+                    startAngle = startAngle,
+                    sweepAngle = sweep,
+                    useCenter = true,
+                    topLeft = Offset(cx - wheelR, cy - wheelR),
+                    size = Size(wheelR * 2f, wheelR * 2f)
+                )
+
+                // Spoke divider line
+                val rad = startAngle * (PI / 180.0)
+                drawLine(
+                    color = Color.White.copy(alpha = 0.55f),
+                    start = Offset(cx, cy),
+                    end = Offset(
+                        cx + (wheelR * cos(rad)).toFloat(),
+                        cy + (wheelR * sin(rad)).toFloat()
+                    ),
+                    strokeWidth = 1.6.dp.toPx()
+                )
+
+                // Rim metallic peg stud on each spoke
+                val studR = outerR - rimWidth * 0.5f
+                val studX = cx + (studR * cos(rad)).toFloat()
+                val studY = cy + (studR * sin(rad)).toFloat()
+                drawCircle(
+                    color = Color(0xFF78350F),
+                    radius = 3.6.dp.toPx(),
+                    center = Offset(studX, studY + 1.dp.toPx())
+                )
+                drawCircle(
+                    color = Color(0xFFFFFBEB),
+                    radius = 3.2.dp.toPx(),
+                    center = Offset(studX, studY)
+                )
+
+                // Crisp radial text inside the slice
+                val lines = slice.wheelLabel.split("\n")
+                val topLine = lines.getOrElse(0) { "" }
+                val botLine = lines.getOrElse(1) { "" }
+                val isGoldSlice = idx == 7
+                val textColor = if (isGoldSlice) Color(0xFF451A03).toArgb() else Color.White.toArgb()
+                titlePaint.color = textColor
+                subPaint.color = textColor
+                titlePaint.textSize = wheelR * 0.145f
+                subPaint.textSize = wheelR * 0.105f
+
+                drawIntoCanvas { canvas ->
+                    val nc = canvas.nativeCanvas
+                    nc.save()
+                    nc.rotate(midAngle, cx, cy)
+                    val labelX = cx + wheelR * 0.63f
+                    nc.drawText(topLine, labelX, cy - wheelR * 0.01f, titlePaint)
+                    if (botLine.isNotEmpty()) {
+                        nc.drawText(botLine, labelX, cy + wheelR * 0.115f, subPaint)
+                    }
+                    nc.restore()
+                }
+            }
+
+            // Inner gloss ring bevel
+            drawCircle(
+                color = Color.White.copy(alpha = 0.25f),
+                radius = wheelR - 1.dp.toPx(),
+                center = Offset(cx, cy),
+                style = Stroke(width = 2.dp.toPx())
+            )
+        }
+
+        // Center 3D medallion hub
+        val hubR = wheelR * 0.22f
+        drawCircle(
+            color = Color.Black.copy(alpha = 0.35f),
+            radius = hubR + 2.dp.toPx(),
+            center = Offset(cx, cy + 2.dp.toPx())
+        )
+        drawCircle(
+            brush = Brush.verticalGradient(
+                colors = listOf(Color(0xFFFFFBEB), AccentGold, AccentGoldDeep)
+            ),
+            radius = hubR,
+            center = Offset(cx, cy)
+        )
+        drawCircle(
+            color = Color(0xFF1E223D),
+            radius = hubR * 0.62f,
+            center = Offset(cx, cy)
+        )
+        drawCircle(
+            brush = Brush.radialGradient(
+                colors = listOf(Color(0xFF38E2FF), AccentIndigoDark)
+            ),
+            radius = hubR * 0.44f,
+            center = Offset(cx, cy)
+        )
+
+        // Top 3D golden pointer arrow with peg flick deflection
+        val pointerTipY = cy - wheelR + 7.dp.toPx()
+        val pointerBaseY = cy - outerR - 8.dp.toPx()
+        val halfW = 11.dp.toPx()
+        rotate(degrees = pointerFlick, pivot = Offset(cx, pointerBaseY)) {
+            val pointerPath = Path().apply {
+                moveTo(cx, pointerTipY)
+                lineTo(cx - halfW, pointerBaseY)
+                lineTo(cx + halfW, pointerBaseY)
+                close()
+            }
+            drawPath(
+                path = pointerPath,
+                brush = Brush.verticalGradient(
+                    colors = listOf(Color(0xFFFFF3B0), AccentGold, AccentGoldDeep)
+                )
+            )
+            drawPath(
+                path = pointerPath,
+                color = Color(0xFF78350F),
+                style = Stroke(width = 1.6.dp.toPx())
+            )
         }
     }
 }

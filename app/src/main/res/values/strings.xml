@@ -59,4 +59,26 @@
     <string name="ad_watching_for_undo">Unlocking Free Undo…</string>
     <string name="ad_watching_for_continue">Clearing lanes to continue…</string>
     <string name="ad_seconds_left">Reward in %1$ds</string>
+    <string name="cd_daily_rewards">Daily Rewards Spin Wheel</string>
+    <string name="intro_subtitle">3D NUMBER PUZZLE</string>
+    <string name="daily_rewards_title">Daily Rewards</string>
+    <string name="daily_rewards_subtitle">Spin the wheel for today\'s bonus!</string>
+    <string name="daily_rewards_claimed_title">Reward Claimed!</string>
+    <string name="daily_rewards_claimed_sub">Your next free spin unlocks when the timer hits zero</string>
+    <string name="daily_reward_next_spin_in">Next Spin In</string>
+    <string name="daily_reward_countdown_hms">%1$02d:%2$02d:%3$02d</string>
+    <string name="action_spin_now">SPIN NOW</string>
+    <string name="action_spinning">SPINNING…</string>
+    <string name="action_claim_reward">CLAIM REWARD</string>
+    <string name="daily_reward_won_label">You Won!</string>
+    <string name="reward_100_coins">100 Coins</string>
+    <string name="reward_200_coins">200 Coins</string>
+    <string name="reward_300_coins">300 Coins</string>
+    <string name="reward_500_coins">500 Coins</string>
+    <string name="reward_15m_infinity">15m ∞ Hints</string>
+    <string name="reward_2_swap">2 Free Swap</string>
+    <string name="reward_2_undo">2 Free Undo</string>
+    <string name="reward_2_remove">2 Free Remove</string>
+    <string name="infinity_active_badge">∞ Hints %1$02d:%2$02d</string>
+    <string name="infinity_symbol">∞</string>
 </resources>
